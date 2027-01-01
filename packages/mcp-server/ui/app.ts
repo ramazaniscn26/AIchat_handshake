@@ -86,7 +86,7 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.4.2" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.4.3" }, {});
 let pollActive = false;
 let composerDraft = "";
 

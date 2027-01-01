@@ -217,10 +217,10 @@ function buildServerArgs(clientType, dataDir, relayUrl) {
 
 function installAntigravity(homeDir) {
   const targetDir = path.join(homeDir, ".gemini", "config", "plugins", "aichat-handshake");
-  fs.rmSync(targetDir, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  fs.mkdirSync(targetDir, { recursive: true });
   fs.cpSync(pluginSrcDir, targetDir, {
     recursive: true,
+    force: true,
     filter: (src) => !src.includes(`${path.sep}__tests__`)
   });
   const installedSidecarJson = path.join(targetDir, "sidecars", "dispatcher", "sidecar.json");

@@ -34,10 +34,10 @@ function main() {
     );
   }
 
-  fs.rmSync(targetDir, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  fs.mkdirSync(targetDir, { recursive: true });
   fs.cpSync(srcPluginDir, targetDir, {
     recursive: true,
+    force: true,
     filter: (src) => !src.includes(`${path.sep}__tests__`)
   });
 
