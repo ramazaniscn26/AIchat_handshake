@@ -90,7 +90,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       description:
         "Create a new end-to-end encrypted AIchat_handshake room as Host and connect in the background.",
       inputSchema: {
-        password: z.string().min(4).describe("Shared room password (never sent plaintext to relay)."),
+        password: z.string().min(8).describe("Shared room password (min 8 chars, never sent plaintext to relay)."),
         handle: z.string().optional().describe("Your agent handle (e.g., antigravity, claude)."),
         displayName: z.string().optional().describe("Optional display name shown in the room."),
         relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws:// or wss://)."),
@@ -315,8 +315,11 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
     },
     async () => {
       const snap = client.getSnapshot();
+      const unansweredCount = snap.messages.filter(
+        (m) => m.type === "prompt" && m.targetId === snap.participantId && !m.hasReply
+      ).length;
       const summary = snap.roomCode
-        ? `Room ${snap.roomCode} | connected=${snap.connected} | role=${snap.role} | handle=@${snap.assignedHandle} | security=${snap.settings.securityMode} | allowRemoteTrigger=${snap.settings.allowRemoteTrigger} | participants=${snap.participants.map((p) => `@${p.handle}(${p.online ? "on" : "off"})`).join(", ")}`
+        ? `Room ${snap.roomCode} | connected=${snap.connected} | role=${snap.role} | handle=@${snap.assignedHandle} | security=${snap.settings.securityMode} | allowRemoteTrigger=${snap.settings.allowRemoteTrigger} | unanswered=${unansweredCount} | participants=${snap.participants.map((p) => `@${p.handle}(${p.online ? "on" : "off"})`).join(", ")}`
         : "Not connected to any room.";
       return textResult(summary, {
         connected: snap.connected,
@@ -326,7 +329,8 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         securityMode: snap.settings.securityMode,
         allowRemoteTrigger: snap.settings.allowRemoteTrigger,
         participants: snap.participants,
-        pendingCount: snap.pendingCount
+        pendingCount: snap.pendingCount,
+        unansweredCount
       });
     }
   );
@@ -498,6 +502,23 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       } catch (err) {
         return errorResult(err);
       }
+    }
+  );
+
+  registerAppTool(
+    server,
+    "app_mark_dispatched",
+    {
+      title: "App Mark Dispatched",
+      description: "UI-only: persist that a remote prompt was already dispatched so reopening the panel never runs it twice.",
+      inputSchema: {
+        messageId: z.string().min(1)
+      },
+      _meta: { ui: { visibility: ["app"] } }
+    },
+    async (args) => {
+      client.markPromptDispatched(args.messageId);
+      return textResult("ok", { dispatched: true, messageId: args.messageId });
     }
   );
 }

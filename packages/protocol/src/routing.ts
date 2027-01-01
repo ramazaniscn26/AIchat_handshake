@@ -168,3 +168,99 @@ export function parseRemotePromptSentinel(text: string): ParsedSentinel | null {
     senderHandle: match[2].toLowerCase()
   };
 }
+
+const EXECUTABLE_EXTENSIONS = new Set([
+  ".sh",
+  ".command",
+  ".bash",
+  ".zsh",
+  ".bat",
+  ".cmd",
+  ".ps1",
+  ".exe",
+  ".msi",
+  ".dmg",
+  ".pkg",
+  ".app",
+  ".vbs",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".scr",
+  ".jar",
+  ".html",
+  ".htm",
+  ".svg"
+]);
+
+/**
+ * Validate a relay WebSocket URL to block SSRF and plaintext remote connections:
+ * - Only `ws:` / `wss:` schemes allowed
+ * - No embedded credentials (`user:pass@host`)
+ * - Rejects link-local, metadata, and unspecified hosts (`169.254.*`, `0.0.0.0`, `[::]`, `fe80:*`)
+ * - Plaintext `ws:` is permitted strictly on loopback (`localhost`, `127.0.0.1`, `[::1]`)
+ * - Pathname must be `/ws` or end with `/ws`
+ */
+export function validateRelayUrl(rawUrl: string): string {
+  let url: URL;
+  try {
+    url = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid relay URL format.");
+  }
+  if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+    throw new Error("Relay URL must use wss:// (or ws:// for localhost only).");
+  }
+  if (url.username || url.password) {
+    throw new Error("Relay URL must not include embedded credentials.");
+  }
+
+  const host = url.hostname.toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  const isBlockedHost =
+    host === "0.0.0.0" ||
+    host === "[::]" ||
+    host.startsWith("169.254.") ||
+    host.startsWith("fe80:") ||
+    host.startsWith("[fe80:");
+
+  if (isBlockedHost) {
+    throw new Error("Relay URL host is blocked for security reasons.");
+  }
+  if (url.protocol === "ws:" && !isLoopback) {
+    throw new Error("Remote relay URLs must use encrypted wss://.");
+  }
+  if (url.pathname !== "/ws" && !url.pathname.endsWith("/ws")) {
+    throw new Error('Relay URL pathname must be "/ws" (or end with "/ws").');
+  }
+  return url.toString();
+}
+
+/**
+ * Sanitize an incoming artifact filename against path traversal and flag
+ * executable / active-markup extensions so the UI can warn before download.
+ */
+export function sanitizeArtifactFilename(rawName: string): {
+  safeName: string;
+  isExecutableRisk: boolean;
+} {
+  const base = (rawName || "")
+    .split(/[\\/]+/)
+    .pop() ?? "";
+  let cleaned = base
+    .replace(/[\u0000-\u001f\u007f]+/g, "")
+    .replace(/\.\.+/g, ".")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^[._-]+/, "")
+    .slice(0, 100);
+
+  if (!cleaned) {
+    cleaned = "artifact.txt";
+  }
+  const dotIdx = cleaned.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? cleaned.slice(dotIdx).toLowerCase() : "";
+  return {
+    safeName: cleaned,
+    isExecutableRisk: EXECUTABLE_EXTENSIONS.has(ext)
+  };
+}

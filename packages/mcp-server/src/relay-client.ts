@@ -11,6 +11,7 @@ import {
   normalizeHandle,
   parseTargetHandle,
   sha256Hex,
+  validateRelayUrl,
   type ArtifactPayload,
   type ClientFrame,
   type DecryptedArtifact,
@@ -100,6 +101,12 @@ function makeMessageId(prefix = "msg"): string {
   return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
+function withRoomQuery(validatedRelayUrl: string, roomCode: string): string {
+  const url = new URL(validatedRelayUrl);
+  url.searchParams.set("room", roomCode.toUpperCase());
+  return url.toString();
+}
+
 /**
  * Persistent background WebSocket + E2EE client driving both MCP tools and
  * zero-token SEP-1865 app-only long-polling.
@@ -141,6 +148,7 @@ export class RelayClient {
 
   getSnapshot(): RoomSnapshot {
     const host = this.participants.find((p) => p.id === this.session?.hostParticipantId);
+    const pendingMap = this.store.getPendingPrompts().prompts;
     return {
       connected: this.connected,
       reconnecting: this.reconnecting,
@@ -152,10 +160,24 @@ export class RelayClient {
       hostParticipantId: this.session?.hostParticipantId ?? null,
       hostHandle: host?.handle ?? null,
       participants: this.participants.map((p) => ({ ...p })),
-      messages: this.messages.map((m) => ({
-        ...m,
-        artifacts: m.artifacts.map((a) => ({ ...a }))
-      })),
+      messages: this.messages.map((m) => {
+        const pendingStatus = pendingMap[m.messageId]?.status;
+        const hasReply = this.replyByPromptId.has(m.messageId);
+        const dispatched = Boolean(
+          m.dispatched ||
+            pendingStatus === "dispatched" ||
+            pendingStatus === "in_progress" ||
+            pendingStatus === "completed" ||
+            pendingStatus === "declined" ||
+            pendingStatus === "disabled"
+        );
+        return {
+          ...m,
+          hasReply,
+          dispatched,
+          artifacts: m.artifacts.map((a) => ({ ...a }))
+        };
+      }),
       settings: this.store.getSettings(),
       pendingCount: this.store.countPendingPrompts(),
       cursor: this.eventCursor,
@@ -177,9 +199,10 @@ export class RelayClient {
     securityMode: SecurityMode;
     relayUrl: string;
   }> {
-    if (!params.password || params.password.trim().length < 4) {
-      throw new Error("Room password must be at least 4 characters.");
+    if (!params.password || params.password.trim().length < LIMITS.minPasswordLength) {
+      throw new Error(`Room password must be at least ${LIMITS.minPasswordLength} characters.`);
     }
+    const relayUrl = validateRelayUrl(params.relayUrl || this.defaultRelayUrl);
     if (params.securityMode) {
       this.store.updateSettings({ securityMode: params.securityMode });
     }
@@ -187,7 +210,6 @@ export class RelayClient {
     await this.teardownSocket(true);
     this.resetTimeline();
 
-    const relayUrl = (params.relayUrl || this.defaultRelayUrl).trim();
     const roomCode = generateRoomCode();
     const keys = await deriveRoomKeys(params.password, roomCode);
     const hostControlToken = generateSecretToken();
@@ -198,7 +220,7 @@ export class RelayClient {
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
     this.manualClose = false;
-    await this.openSocket(relayUrl);
+    await this.openSocket(withRoomQuery(relayUrl, roomCode));
 
     const resp = await this.sendRequest({
       type: "create_room",
@@ -264,11 +286,11 @@ export class RelayClient {
     if (!params.roomCode || !params.password) {
       throw new Error("Both roomCode and password are required.");
     }
+    const relayUrl = validateRelayUrl(params.relayUrl || this.defaultRelayUrl);
 
     await this.teardownSocket(true);
     this.resetTimeline();
 
-    const relayUrl = (params.relayUrl || this.defaultRelayUrl).trim();
     const roomCode = params.roomCode.trim().toUpperCase();
     const keys = await deriveRoomKeys(params.password, roomCode);
     const participantToken = generateSecretToken();
@@ -278,13 +300,13 @@ export class RelayClient {
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
     this.manualClose = false;
-    await this.openSocket(relayUrl);
+    await this.openSocket(withRoomQuery(relayUrl, roomCode));
 
     const resp = await this.sendRequest({
       type: "join_room",
       roomCode,
       roomAuthHash: keys.roomAuthHash,
-      participantTokenHash: sha256Hex(participantToken),
+      participantToken,
       handle,
       displayName,
       clientType: this.clientType
@@ -598,6 +620,8 @@ export class RelayClient {
   markPromptDispatched(messageId: string): void {
     const msg = this.messageById.get(messageId);
     if (msg) msg.dispatched = true;
+    this.store.setPendingPromptStatus(messageId, "dispatched");
+    this.emitLocalEvent("prompt_updated", { messageId, dispatched: true });
   }
 
   beginRemoteTurn(messageId: string): {
@@ -893,13 +917,13 @@ export class RelayClient {
     if (this.manualClose || !this.session) return;
     const s = this.session;
     try {
-      await this.openSocket(s.relayUrl);
+      await this.openSocket(withRoomQuery(s.relayUrl, s.roomCode));
       const resp = await this.sendRequest({
         type: "join_room",
         roomCode: s.roomCode,
         roomAuthHash: s.roomAuthHash,
-        participantTokenHash: sha256Hex(s.participantToken),
-        ...(s.hostControlToken ? { hostControlTokenHash: sha256Hex(s.hostControlToken) } : {}),
+        participantToken: s.participantToken,
+        ...(s.hostControlToken ? { hostControlToken: s.hostControlToken } : {}),
         handle: s.assignedHandle,
         displayName: s.displayName,
         clientType: this.clientType,
@@ -1084,6 +1108,8 @@ export class RelayClient {
       roomCode: s.roomCode,
       messageId: params.messageId,
       type: params.type,
+      senderId: s.participantId,
+      targetId: params.targetId,
       payload: params.payload
     });
     return {
@@ -1113,6 +1139,8 @@ export class RelayClient {
         roomCode: env.roomCode,
         messageId: env.messageId,
         type: env.type,
+        senderId: env.senderId,
+        targetId: env.targetId,
         ivB64: env.ivB64,
         tagB64: env.tagB64,
         ciphertextB64: env.ciphertextB64
@@ -1168,7 +1196,9 @@ export class RelayClient {
       return;
     }
 
-    if (this.messageById.has(env.messageId)) {
+    const existing = this.messageById.get(env.messageId);
+    if (existing) {
+      if (env.seq !== undefined) existing.seq = env.seq;
       return;
     }
 

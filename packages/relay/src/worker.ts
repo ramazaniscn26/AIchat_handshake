@@ -1,4 +1,14 @@
-import { LIMITS, PROTOCOL_VERSION } from "@aichat-handshake/protocol/browser";
+import {
+  LIMITS,
+  PROTOCOL_VERSION,
+  ROOM_CODE_REGEX,
+  assignUniqueHandle,
+  normalizeHandle,
+  type EncryptedEnvelope,
+  type ParticipantInfo,
+  type Role,
+  type ServerFrame
+} from "@aichat-handshake/protocol/browser";
 
 /**
  * Minimal Cloudflare Workers + Durable Objects interfaces so this adapter
@@ -17,6 +27,7 @@ interface CFStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string | string[]): Promise<boolean | number>;
+  deleteAll(): Promise<void>;
   list<T>(options?: { prefix?: string }): Promise<Map<string, T>>;
 }
 
@@ -37,6 +48,11 @@ export interface WorkerEnv {
   ROOMS: CFDurableObjectNamespace;
 }
 
+interface StoredParticipant extends ParticipantInfo {
+  participantTokenHash: string;
+  lastIpHash: string;
+}
+
 interface PersistedRoomMeta {
   roomCode: string;
   roomAuthHash: string;
@@ -47,7 +63,24 @@ interface PersistedRoomMeta {
   lastActivityAt: number;
   bannedTokenHashes: string[];
   bannedIpHashes: string[];
+  failedJoinsByIp: Record<string, number[]>;
   seqOrder: number[];
+  seqToMessageId: Record<string, string>;
+}
+
+const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
+
+function toPublicParticipant(p: StoredParticipant): ParticipantInfo {
+  return {
+    id: p.id,
+    handle: p.handle,
+    displayName: p.displayName,
+    role: p.role,
+    clientType: p.clientType,
+    online: p.online,
+    joinedAt: p.joinedAt,
+    ...(p.disconnectedAt !== undefined ? { disconnectedAt: p.disconnectedAt } : {})
+  };
 }
 
 function splitChunks(text: string, maxBytes = LIMITS.doChunkBytes): string[] {
@@ -58,7 +91,6 @@ function splitChunks(text: string, maxBytes = LIMITS.doChunkBytes): string[] {
   let offset = 0;
   while (offset < bytes.length) {
     let end = Math.min(bytes.length, offset + maxBytes);
-    // Avoid splitting multi-byte UTF-8 sequences when slicing.
     while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) {
       end--;
     }
@@ -80,7 +112,7 @@ async function putChunkedEnvelope(
   }
 }
 
-async function readChunkedEnvelope(storage: CFStorage, seq: number): Promise<string | null> {
+async function readChunkedEnvelope(storage: CFStorage, seq: number): Promise<EncryptedEnvelope | null> {
   const meta = await storage.get<{ count: number }>(`env:${seq}:meta`);
   if (!meta) return null;
   let out = "";
@@ -89,7 +121,7 @@ async function readChunkedEnvelope(storage: CFStorage, seq: number): Promise<str
     if (part === undefined) return null;
     out += part;
   }
-  return out;
+  return JSON.parse(out) as EncryptedEnvelope;
 }
 
 async function deleteChunkedEnvelope(storage: CFStorage, seq: number): Promise<void> {
@@ -109,6 +141,7 @@ async function sha256HexWeb(input: string): Promise<string> {
 }
 
 function timingSafeEqualHexWeb(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
   if (a.length !== b.length || a.length === 0) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -117,9 +150,13 @@ function timingSafeEqualHexWeb(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function sendFrame(ws: CFWebSocket, frame: ServerFrame): void {
+  ws.send(JSON.stringify(frame));
+}
+
 /**
- * Durable Object persisting a single E2EE room across hibernation using
- * `<= 96 KB` chunks (`env:<seq>:<chunkIdx>`) to stay safely under DO's 128 KB value limit.
+ * Durable Object providing full security & protocol parity with `RoomEngine`,
+ * persisting rooms and `<= 96 KB` chunked encrypted envelopes across hibernation.
  */
 export class HandshakeRoomDO {
   private readonly sockets = new Map<string, { ws: CFWebSocket; participantId: string; ipHash: string }>();
@@ -146,13 +183,107 @@ export class HandshakeRoomDO {
       void this.handleMessage(connId, server, clientIp, String(ev.data ?? ""));
     });
     server.addEventListener("close", () => {
-      this.sockets.delete(connId);
+      void this.handleDisconnect(connId);
     });
     server.addEventListener("error", () => {
-      this.sockets.delete(connId);
+      void this.handleDisconnect(connId);
     });
 
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+
+  private async handleDisconnect(connId: string): Promise<void> {
+    const sock = this.sockets.get(connId);
+    if (!sock) return;
+    this.sockets.delete(connId);
+
+    const p = await this.state.storage.get<StoredParticipant>(`participant:${sock.participantId}`);
+    if (!p) return;
+    p.online = false;
+    p.disconnectedAt = Date.now();
+    await this.state.storage.put(`participant:${p.id}`, p);
+    this.broadcast({ type: "participant_updated", participant: toPublicParticipant(p) });
+  }
+
+  private broadcast(frame: ServerFrame, excludeConnId?: string): void {
+    const raw = JSON.stringify(frame);
+    for (const [id, s] of this.sockets.entries()) {
+      if (excludeConnId && id === excludeConnId) continue;
+      s.ws.send(raw);
+    }
+  }
+
+  private async teardownRoom(meta: PersistedRoomMeta, reason: string): Promise<void> {
+    const raw = JSON.stringify({ type: "room_closed", roomCode: meta.roomCode, reason } satisfies ServerFrame);
+    for (const s of this.sockets.values()) {
+      s.ws.send(raw);
+      s.ws.close(4001, reason);
+    }
+    this.sockets.clear();
+    await this.state.storage.deleteAll();
+  }
+
+  private async selectHistoryPage(
+    meta: PersistedRoomMeta,
+    params: { beforeMessageId?: string; afterMessageId?: string; limit: number }
+  ): Promise<{ envelopes: EncryptedEnvelope[]; hasMoreHistory: boolean; cursor: string | null }> {
+    const order = meta.seqOrder;
+    if (order.length === 0) {
+      return { envelopes: [], hasMoreHistory: false, cursor: null };
+    }
+
+    const findSeqIndex = (messageId?: string): number => {
+      if (!messageId) return -1;
+      for (let i = 0; i < order.length; i++) {
+        if (meta.seqToMessageId[String(order[i])] === messageId) return i;
+      }
+      return -1;
+    };
+
+    let sliceSeqs: number[];
+    let hasMoreHistory = false;
+    if (params.afterMessageId) {
+      const idx = findSeqIndex(params.afterMessageId);
+      if (idx === -1) {
+        const start = Math.max(0, order.length - params.limit);
+        sliceSeqs = order.slice(start);
+        hasMoreHistory = start > 0;
+      } else {
+        const after = order.slice(idx + 1);
+        sliceSeqs = after.slice(0, params.limit);
+        hasMoreHistory = after.length > params.limit;
+      }
+    } else if (params.beforeMessageId) {
+      const idx = findSeqIndex(params.beforeMessageId);
+      const end = idx === -1 ? order.length : idx;
+      const start = Math.max(0, end - params.limit);
+      sliceSeqs = order.slice(start, end);
+      hasMoreHistory = start > 0;
+    } else {
+      const start = Math.max(0, order.length - params.limit);
+      sliceSeqs = order.slice(start);
+      hasMoreHistory = start > 0;
+    }
+
+    const envelopes: EncryptedEnvelope[] = [];
+    let bytes = 0;
+    for (let i = sliceSeqs.length - 1; i >= 0; i--) {
+      const env = await readChunkedEnvelope(this.state.storage, sliceSeqs[i]);
+      if (!env) continue;
+      const sz = new TextEncoder().encode(JSON.stringify(env)).byteLength;
+      if (envelopes.length > 0 && bytes + sz > LIMITS.initialHistoryMaxBytes) {
+        hasMoreHistory = true;
+        break;
+      }
+      envelopes.unshift(env);
+      bytes += sz;
+    }
+
+    return {
+      envelopes,
+      hasMoreHistory,
+      cursor: envelopes.length > 0 ? envelopes[0].messageId : null
+    };
   }
 
   private async handleMessage(
@@ -161,151 +292,392 @@ export class HandshakeRoomDO {
     clientIp: string,
     raw: string
   ): Promise<void> {
+    if (new TextEncoder().encode(raw).byteLength > LIMITS.maxWsFrameBytes) {
+      sendFrame(ws, { type: "error", code: "INVALID_FRAME", message: "Frame exceeds maximum allowed size." });
+      return;
+    }
+
     let frame: Record<string, unknown>;
     try {
       frame = JSON.parse(raw) as Record<string, unknown>;
     } catch {
-      ws.send(JSON.stringify({ type: "error", code: "INVALID_FRAME", message: "Malformed JSON." }));
+      sendFrame(ws, { type: "error", code: "INVALID_FRAME", message: "Malformed JSON." });
       return;
     }
 
     const type = frame.type;
+    const requestId = typeof frame.requestId === "string" ? frame.requestId : undefined;
     if (type === "ping") {
-      ws.send(JSON.stringify({ type: "pong", ts: typeof frame.ts === "number" ? frame.ts : Date.now() }));
+      sendFrame(ws, { type: "pong", ts: typeof frame.ts === "number" ? frame.ts : Date.now() });
       return;
     }
 
     const storage = this.state.storage;
+
     if (type === "create_room") {
+      const existingMeta = await storage.get<PersistedRoomMeta>("meta");
+      if (existingMeta) {
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Room code already exists." });
+        return;
+      }
       const roomCode = String(frame.roomCode ?? "").toUpperCase();
-      const participantId = `p_${crypto.randomUUID().slice(0, 8)}`;
+      const roomAuthHash = String(frame.roomAuthHash ?? "");
+      const hostControlTokenHash = String(frame.hostControlTokenHash ?? "");
+      const participantTokenHash = String(frame.participantTokenHash ?? "");
+      if (
+        !ROOM_CODE_REGEX.test(roomCode) ||
+        !SHA256_HEX_RE.test(roomAuthHash) ||
+        !SHA256_HEX_RE.test(hostControlTokenHash) ||
+        !SHA256_HEX_RE.test(participantTokenHash)
+      ) {
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Invalid room code or hash." });
+        return;
+      }
+
+      const participantId = `p_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const assignedHandle = normalizeHandle(String(frame.handle ?? "antigravity"));
       const ipHash = await sha256HexWeb(`${roomCode}:${clientIp}`);
-      const meta: PersistedRoomMeta = {
-        roomCode,
-        roomAuthHash: String(frame.roomAuthHash ?? ""),
-        hostControlTokenHash: String(frame.hostControlTokenHash ?? ""),
-        hostParticipantId: participantId,
-        nextSeq: 1,
-        createdAt: Date.now(),
-        lastActivityAt: Date.now(),
-        bannedTokenHashes: [],
-        bannedIpHashes: [],
-        seqOrder: []
-      };
-      await storage.put("meta", meta);
-      await storage.put(`participant:${participantId}`, {
+      const now = Date.now();
+
+      const host: StoredParticipant = {
         id: participantId,
-        participantTokenHash: String(frame.participantTokenHash ?? ""),
-        handle: String(frame.handle ?? "host").toLowerCase(),
-        displayName: String(frame.displayName ?? "host").slice(0, 64),
+        participantTokenHash,
+        handle: assignedHandle,
+        displayName: String(frame.displayName ?? assignedHandle).slice(0, 64),
         role: "host",
         clientType: String(frame.clientType ?? "unknown").slice(0, 32),
         online: true,
-        joinedAt: Date.now(),
+        joinedAt: now,
         lastIpHash: ipHash
-      });
+      };
+      const meta: PersistedRoomMeta = {
+        roomCode,
+        roomAuthHash,
+        hostControlTokenHash,
+        hostParticipantId: participantId,
+        nextSeq: 1,
+        createdAt: now,
+        lastActivityAt: now,
+        bannedTokenHashes: [],
+        bannedIpHashes: [],
+        failedJoinsByIp: {},
+        seqOrder: [],
+        seqToMessageId: {}
+      };
+      await storage.put("meta", meta);
+      await storage.put(`participant:${participantId}`, host);
       this.sockets.set(connId, { ws, participantId, ipHash });
-      ws.send(
-        JSON.stringify({
-          type: "room_created",
-          requestId: frame.requestId,
-          roomCode,
-          participantId,
-          assignedHandle: String(frame.handle ?? "host").toLowerCase(),
-          role: "host",
-          participants: []
-        })
-      );
+      sendFrame(ws, {
+        type: "room_created",
+        requestId,
+        roomCode,
+        participantId,
+        assignedHandle,
+        role: "host",
+        participants: [toPublicParticipant(host)]
+      });
       return;
     }
 
     const meta = await storage.get<PersistedRoomMeta>("meta");
     if (!meta) {
-      ws.send(
-        JSON.stringify({
-          type: "error",
-          requestId: frame.requestId,
-          code: "ROOM_NOT_FOUND",
-          message: "Room not found."
-        })
-      );
+      sendFrame(ws, { type: "error", requestId, code: "ROOM_NOT_FOUND", message: "Room not found." });
+      return;
+    }
+
+    if (Date.now() - meta.lastActivityAt > LIMITS.roomIdleTtlMs) {
+      await this.teardownRoom(meta, "Room expired after idle TTL.");
       return;
     }
 
     if (type === "join_room") {
+      const participantToken = typeof frame.participantToken === "string" ? frame.participantToken : "";
+      const roomAuthHash = typeof frame.roomAuthHash === "string" ? frame.roomAuthHash : "";
+      if (participantToken.length < 16 || !SHA256_HEX_RE.test(roomAuthHash)) {
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Missing required join_room fields." });
+        return;
+      }
+
+      const now = Date.now();
       const ipHash = await sha256HexWeb(`${meta.roomCode}:${clientIp}`);
-      const tokenHash = String(frame.participantTokenHash ?? "");
-      if (meta.bannedIpHashes.includes(ipHash) || meta.bannedTokenHashes.includes(tokenHash)) {
-        ws.send(JSON.stringify({ type: "error", requestId: frame.requestId, code: "BANNED", message: "Removed from room." }));
-        return;
-      }
-      if (!timingSafeEqualHexWeb(String(frame.roomAuthHash ?? ""), meta.roomAuthHash)) {
-        ws.send(JSON.stringify({ type: "error", requestId: frame.requestId, code: "INVALID_AUTH", message: "Invalid password." }));
-        return;
-      }
+      const tokenHash = await sha256HexWeb(participantToken);
 
-      const participantMap = await storage.list<Record<string, unknown>>({ prefix: "participant:" });
-      const participantId = `p_${crypto.randomUUID().slice(0, 8)}`;
-      const participant = {
-        id: participantId,
-        participantTokenHash: tokenHash,
-        handle: String(frame.handle ?? "guest").toLowerCase(),
-        displayName: String(frame.displayName ?? "guest").slice(0, 64),
-        role: "guest",
-        clientType: String(frame.clientType ?? "unknown").slice(0, 32),
-        online: true,
-        joinedAt: Date.now(),
-        lastIpHash: ipHash
-      };
-      await storage.put(`participant:${participantId}`, participant);
-      this.sockets.set(connId, { ws, participantId, ipHash });
-
-      const recentSeqs = meta.seqOrder.slice(-LIMITS.initialHistoryPage);
-      const history: unknown[] = [];
-      for (const seq of recentSeqs) {
-        const serialized = await readChunkedEnvelope(storage, seq);
-        if (serialized) history.push(JSON.parse(serialized));
-      }
-
-      ws.send(
-        JSON.stringify({
-          type: "room_joined",
-          requestId: frame.requestId,
-          roomCode: meta.roomCode,
-          participantId,
-          assignedHandle: participant.handle,
-          role: "guest",
-          hostParticipantId: meta.hostParticipantId,
-          participants: [...Array.from(participantMap.values()), participant],
-          history,
-          hasMoreHistory: meta.seqOrder.length > recentSeqs.length,
-          cursor: null,
-          reconnected: false
-        })
+      const recentFailures = (meta.failedJoinsByIp[ipHash] ?? []).filter(
+        (ts) => now - ts < LIMITS.failedJoinWindowMs
       );
+      meta.failedJoinsByIp[ipHash] = recentFailures;
+      if (recentFailures.length >= LIMITS.maxFailedJoinsPerMin) {
+        sendFrame(ws, {
+          type: "error",
+          requestId,
+          code: "RATE_LIMITED",
+          message: "Too many failed join attempts. Try again in a minute."
+        });
+        return;
+      }
+
+      if (meta.bannedIpHashes.includes(ipHash) || meta.bannedTokenHashes.includes(tokenHash)) {
+        sendFrame(ws, { type: "error", requestId, code: "BANNED", message: "You have been removed from this room." });
+        return;
+      }
+
+      if (!timingSafeEqualHexWeb(roomAuthHash, meta.roomAuthHash)) {
+        recentFailures.push(now);
+        meta.failedJoinsByIp[ipHash] = recentFailures;
+        await storage.put("meta", meta);
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_AUTH", message: "Invalid room password." });
+        return;
+      }
+
+      delete meta.failedJoinsByIp[ipHash];
+      const participantMap = await storage.list<StoredParticipant>({ prefix: "participant:" });
+      const allParticipants = Array.from(participantMap.values());
+      const existing = allParticipants.find((p) =>
+        timingSafeEqualHexWeb(p.participantTokenHash, tokenHash)
+      );
+
+      let participant: StoredParticipant;
+      let reconnected = false;
+      if (existing) {
+        if (existing.role === "host") {
+          const hostControlToken = typeof frame.hostControlToken === "string" ? frame.hostControlToken : "";
+          const hostHash = hostControlToken ? await sha256HexWeb(hostControlToken) : "";
+          if (!timingSafeEqualHexWeb(hostHash, meta.hostControlTokenHash)) {
+            sendFrame(ws, { type: "error", requestId, code: "UNAUTHORIZED", message: "Invalid host control credential." });
+            return;
+          }
+        }
+        // Close any stale socket belonging to this participantId.
+        for (const [oldId, s] of Array.from(this.sockets.entries())) {
+          if (s.participantId === existing.id && oldId !== connId) {
+            this.sockets.delete(oldId);
+            s.ws.close(4000, "Replaced by reconnect");
+          }
+        }
+        existing.online = true;
+        existing.disconnectedAt = undefined;
+        existing.lastIpHash = ipHash;
+        participant = existing;
+        reconnected = true;
+      } else {
+        if (allParticipants.length >= LIMITS.maxParticipants) {
+          sendFrame(ws, {
+            type: "error",
+            requestId,
+            code: "ROOM_FULL",
+            message: `Room is full (max ${LIMITS.maxParticipants} participants).`
+          });
+          return;
+        }
+        const participantId = `p_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const assignedHandle = assignUniqueHandle(
+          String(frame.handle ?? "guest"),
+          allParticipants.map((p) => p.handle)
+        );
+        participant = {
+          id: participantId,
+          participantTokenHash: tokenHash,
+          handle: assignedHandle,
+          displayName: String(frame.displayName ?? assignedHandle).slice(0, 64),
+          role: "guest" as Role,
+          clientType: String(frame.clientType ?? "unknown").slice(0, 32),
+          online: true,
+          joinedAt: now,
+          lastIpHash: ipHash
+        };
+        allParticipants.push(participant);
+      }
+
+      meta.lastActivityAt = now;
+      await storage.put(`participant:${participant.id}`, participant);
+      await storage.put("meta", meta);
+      this.sockets.set(connId, { ws, participantId: participant.id, ipHash });
+
+      const page = await this.selectHistoryPage(meta, {
+        afterMessageId: typeof frame.lastSeenMessageId === "string" ? frame.lastSeenMessageId : undefined,
+        limit: LIMITS.initialHistoryPage
+      });
+
+      sendFrame(ws, {
+        type: "room_joined",
+        requestId,
+        roomCode: meta.roomCode,
+        participantId: participant.id,
+        assignedHandle: participant.handle,
+        role: participant.role,
+        hostParticipantId: meta.hostParticipantId,
+        participants: allParticipants.map((p) =>
+          p.id === participant.id ? toPublicParticipant(participant) : toPublicParticipant(p)
+        ),
+        history: page.envelopes,
+        hasMoreHistory: page.hasMoreHistory,
+        cursor: page.cursor,
+        reconnected
+      });
+
+      if (reconnected) {
+        this.broadcast({ type: "participant_updated", participant: toPublicParticipant(participant) }, connId);
+      } else {
+        this.broadcast({ type: "participant_joined", participant: toPublicParticipant(participant) }, connId);
+      }
+      return;
+    }
+
+    // All remaining frames strictly require an authenticated room membership.
+    const sock = this.sockets.get(connId);
+    if (!sock) {
+      sendFrame(ws, { type: "error", requestId, code: "UNAUTHORIZED", message: "Not joined to a room." });
+      return;
+    }
+    const sender = await storage.get<StoredParticipant>(`participant:${sock.participantId}`);
+    if (!sender) {
+      this.sockets.delete(connId);
+      sendFrame(ws, { type: "error", requestId, code: "UNAUTHORIZED", message: "Membership no longer active." });
+      return;
+    }
+
+    if (type === "fetch_history") {
+      const limit = Math.min(
+        Math.max(1, typeof frame.limit === "number" ? Math.floor(frame.limit) : LIMITS.initialHistoryPage),
+        LIMITS.initialHistoryPage
+      );
+      const page = await this.selectHistoryPage(meta, {
+        beforeMessageId: typeof frame.beforeMessageId === "string" ? frame.beforeMessageId : undefined,
+        afterMessageId: typeof frame.afterMessageId === "string" ? frame.afterMessageId : undefined,
+        limit
+      });
+      sendFrame(ws, {
+        type: "history_page",
+        requestId,
+        envelopes: page.envelopes,
+        hasMoreHistory: page.hasMoreHistory,
+        cursor: page.cursor
+      });
       return;
     }
 
     if (type === "publish_event") {
-      const envelope = frame.envelope as Record<string, unknown> | undefined;
-      if (!envelope) return;
+      const env = frame.envelope as EncryptedEnvelope | undefined;
+      if (
+        !env ||
+        env.v !== 1 ||
+        env.roomCode !== meta.roomCode ||
+        typeof env.messageId !== "string" ||
+        typeof env.ciphertextB64 !== "string" ||
+        typeof env.ivB64 !== "string" ||
+        typeof env.tagB64 !== "string"
+      ) {
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Invalid encrypted envelope." });
+        return;
+      }
+
+      if (env.type === "prompt") {
+        const target = await storage.get<StoredParticipant>(`participant:${env.targetId}`);
+        if (!target || !target.online) {
+          sendFrame(ws, {
+            type: "error",
+            requestId,
+            code: "TARGET_OFFLINE",
+            message: `Target @${env.targetHandle} is offline.`,
+            messageId: env.messageId,
+            targetHandle: env.targetHandle
+          });
+          return;
+        }
+      }
+
       const seq = meta.nextSeq++;
-      const stamped = { ...envelope, seq, ts: Date.now() };
-      const serialized = JSON.stringify(stamped);
-      await putChunkedEnvelope(storage, seq, serialized);
+      const stamped: EncryptedEnvelope = {
+        ...env,
+        seq,
+        senderId: sender.id,
+        senderHandle: sender.handle,
+        ts: env.ts || Date.now()
+      };
+      await putChunkedEnvelope(storage, seq, JSON.stringify(stamped));
       meta.seqOrder.push(seq);
+      meta.seqToMessageId[String(seq)] = stamped.messageId;
       meta.lastActivityAt = Date.now();
       while (meta.seqOrder.length > LIMITS.maxHistoryEnvelopes) {
         const oldest = meta.seqOrder.shift();
-        if (oldest !== undefined) await deleteChunkedEnvelope(storage, oldest);
+        if (oldest !== undefined) {
+          delete meta.seqToMessageId[String(oldest)];
+          await deleteChunkedEnvelope(storage, oldest);
+        }
       }
       await storage.put("meta", meta);
-      ws.send(JSON.stringify({ type: "event_ack", requestId: frame.requestId, messageId: envelope.messageId, seq }));
-      const outbound = JSON.stringify({ type: "event", envelope: stamped });
-      for (const s of this.sockets.values()) {
-        s.ws.send(outbound);
-      }
+
+      sendFrame(ws, { type: "event_ack", requestId, messageId: stamped.messageId, seq });
+      this.broadcast({ type: "event", envelope: stamped });
+      return;
     }
+
+    if (type === "kick_guest") {
+      const hostControlToken = typeof frame.hostControlToken === "string" ? frame.hostControlToken : "";
+      const hostHash = hostControlToken ? await sha256HexWeb(hostControlToken) : "";
+      if (sender.role !== "host" || !timingSafeEqualHexWeb(hostHash, meta.hostControlTokenHash)) {
+        sendFrame(ws, { type: "error", requestId, code: "UNAUTHORIZED", message: "Only the room host can kick guests." });
+        return;
+      }
+      const targetId = String(frame.participantId ?? "");
+      const target = await storage.get<StoredParticipant>(`participant:${targetId}`);
+      if (!target || target.role === "host") {
+        sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Invalid target guest participantId." });
+        return;
+      }
+      if (!meta.bannedTokenHashes.includes(target.participantTokenHash)) {
+        meta.bannedTokenHashes.push(target.participantTokenHash);
+      }
+      if (!meta.bannedIpHashes.includes(target.lastIpHash)) {
+        meta.bannedIpHashes.push(target.lastIpHash);
+      }
+      await storage.delete(`participant:${target.id}`);
+      await storage.put("meta", meta);
+
+      for (const [id, s] of Array.from(this.sockets.entries())) {
+        if (s.participantId === target.id) {
+          this.sockets.delete(id);
+          sendFrame(s.ws, { type: "kicked", roomCode: meta.roomCode, reason: "Removed by room host." });
+          s.ws.close(4003, "Kicked by host");
+        }
+      }
+      this.broadcast({
+        type: "participant_left",
+        participantId: target.id,
+        handle: target.handle,
+        reason: "kicked"
+      });
+      return;
+    }
+
+    if (type === "close_room") {
+      const hostControlToken = typeof frame.hostControlToken === "string" ? frame.hostControlToken : "";
+      const hostHash = hostControlToken ? await sha256HexWeb(hostControlToken) : "";
+      if (sender.role !== "host" || !timingSafeEqualHexWeb(hostHash, meta.hostControlTokenHash)) {
+        sendFrame(ws, { type: "error", requestId, code: "UNAUTHORIZED", message: "Only the room host can close the room." });
+        return;
+      }
+      await this.teardownRoom(meta, "Room closed by host.");
+      return;
+    }
+
+    if (type === "leave_room") {
+      if (sender.role === "host") {
+        await this.teardownRoom(meta, "Host left the room.");
+        return;
+      }
+      this.sockets.delete(connId);
+      await storage.delete(`participant:${sender.id}`);
+      this.broadcast({
+        type: "participant_left",
+        participantId: sender.id,
+        handle: sender.handle,
+        reason: "left"
+      });
+      return;
+    }
+
+    sendFrame(ws, { type: "error", requestId, code: "INVALID_FRAME", message: "Unsupported frame type." });
   }
 }
 
@@ -319,7 +691,13 @@ export default {
       );
     }
     if (url.pathname === "/ws") {
-      const roomCode = (url.searchParams.get("room") ?? "GLOBAL").toUpperCase();
+      const roomCode = (url.searchParams.get("room") ?? "").toUpperCase();
+      if (!ROOM_CODE_REGEX.test(roomCode)) {
+        return new Response(
+          JSON.stringify({ error: "Missing or invalid ?room=HSK-XXXX-XX query parameter." }),
+          { status: 400, headers: { "content-type": "application/json; charset=utf-8" } }
+        );
+      }
       const id = env.ROOMS.idFromName(roomCode);
       const stub = env.ROOMS.get(id);
       return stub.fetch(request);

@@ -35,9 +35,9 @@ This skill teaches you how to operate a real-time, end-to-end encrypted shared A
 
 ### 1. Creating a Room (Host)
 
-1. Ask for (or generate if requested) a strong room password (`>= 4` chars) and confirm the Host handle (default: `antigravity`).
+1. Ask for (or generate if requested) a strong room password (`>= 8` chars) and confirm the Host handle (default: `antigravity`).
 2. Call `handshake_create_room({ password, handle, relayUrl?, securityMode?: "safe_chat" })`.
-3. Immediately call `handshake_open_panel({})` so the real-time **Handshake** panel opens in the side pane.
+3. Immediately call `handshake_open_panel({})` so the real-time **Handshake** panel opens in the conversation side pane (`aux_pane` — avoid sending active prompts from the left-sidebar `global` view, which is read-only).
 4. Share the returned **`roomCode` (`HSK-XXXX-XX`)**, **password**, and (if non-default) **`relayUrl`** with the partner.
 
 ### 2. Joining a Room (Guest)

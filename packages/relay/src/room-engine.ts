@@ -1,6 +1,7 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   LIMITS,
+  ROOM_CODE_REGEX,
   assignUniqueHandle,
   normalizeHandle,
   type ClientFrame,
@@ -54,6 +55,9 @@ export interface RoomEngineOptions {
   guestGraceMs?: number;
   roomIdleTtlMs?: number;
   maxParticipants?: number;
+  maxRooms?: number;
+  maxCreatesPerIpPerMin?: number;
+  createRoomWindowMs?: number;
   maxHistoryEnvelopes?: number;
   maxHistoryBytes?: number;
   maxFailedJoinsPerMin?: number;
@@ -61,6 +65,8 @@ export interface RoomEngineOptions {
   initialHistoryPage?: number;
   initialHistoryMaxBytes?: number;
 }
+
+const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
 
 function sha256Hex(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
@@ -90,7 +96,7 @@ function toPublicParticipant(p: StoredParticipant): ParticipantInfo {
 }
 
 function makeParticipantId(): string {
-  return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return `p_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
 /**
@@ -101,6 +107,7 @@ export class RoomEngine {
   private readonly rooms = new Map<string, RelayRoom>();
   private readonly connections = new Map<string, ConnectionSink>();
   private readonly socketMembership = new Map<string, { roomCode: string; participantId: string }>();
+  private readonly createsByIp = new Map<string, number[]>();
   private readonly opts: Required<RoomEngineOptions>;
   private readonly sweepTimer: ReturnType<typeof setInterval>;
 
@@ -110,6 +117,9 @@ export class RoomEngine {
       guestGraceMs: options.guestGraceMs ?? LIMITS.guestGraceMs,
       roomIdleTtlMs: options.roomIdleTtlMs ?? LIMITS.roomIdleTtlMs,
       maxParticipants: options.maxParticipants ?? LIMITS.maxParticipants,
+      maxRooms: options.maxRooms ?? LIMITS.maxRooms,
+      maxCreatesPerIpPerMin: options.maxCreatesPerIpPerMin ?? LIMITS.maxCreatesPerIpPerMin,
+      createRoomWindowMs: options.createRoomWindowMs ?? LIMITS.createRoomWindowMs,
       maxHistoryEnvelopes: options.maxHistoryEnvelopes ?? LIMITS.maxHistoryEnvelopes,
       maxHistoryBytes: options.maxHistoryBytes ?? LIMITS.maxHistoryBytes,
       maxFailedJoinsPerMin: options.maxFailedJoinsPerMin ?? LIMITS.maxFailedJoinsPerMin,
@@ -240,6 +250,7 @@ export class RoomEngine {
     this.rooms.clear();
     this.connections.clear();
     this.socketMembership.clear();
+    this.createsByIp.clear();
   }
 
   private onCreateRoom(
@@ -257,17 +268,55 @@ export class RoomEngine {
     }
 
     const roomCode = frame.roomCode.toUpperCase();
+    if (
+      !ROOM_CODE_REGEX.test(roomCode) ||
+      !SHA256_HEX_RE.test(frame.roomAuthHash) ||
+      !SHA256_HEX_RE.test(frame.hostControlTokenHash) ||
+      !SHA256_HEX_RE.test(frame.participantTokenHash)
+    ) {
+      this.sendError(conn, "INVALID_FRAME", "Invalid room code or auth hash format.", frame.requestId);
+      return;
+    }
+
+    const now = Date.now();
+    const createKey = sha256Hex(`create:${conn.clientIp}`);
+    const recentCreates = (this.createsByIp.get(createKey) ?? []).filter(
+      (ts) => now - ts < this.opts.createRoomWindowMs
+    );
+    if (recentCreates.length >= this.opts.maxCreatesPerIpPerMin) {
+      this.createsByIp.set(createKey, recentCreates);
+      this.sendError(
+        conn,
+        "RATE_LIMITED",
+        "Too many rooms created recently. Try again in a minute.",
+        frame.requestId
+      );
+      return;
+    }
+
+    if (this.rooms.size >= this.opts.maxRooms) {
+      this.sendError(
+        conn,
+        "ROOM_FULL",
+        "Relay has reached maximum active room capacity.",
+        frame.requestId
+      );
+      return;
+    }
+
     if (this.rooms.has(roomCode)) {
       this.sendError(conn, "INVALID_FRAME", "Room code already exists.", frame.requestId);
       return;
     }
+
+    recentCreates.push(now);
+    this.createsByIp.set(createKey, recentCreates);
 
     this.detachExistingMembership(conn.id);
 
     const participantId = makeParticipantId();
     const assignedHandle = normalizeHandle(frame.handle || "antigravity");
     const ipHash = sha256Hex(`${roomCode}:${conn.clientIp}`);
-    const now = Date.now();
 
     const host: StoredParticipant = {
       id: participantId,
@@ -319,7 +368,8 @@ export class RoomEngine {
     if (
       typeof frame.roomCode !== "string" ||
       typeof frame.roomAuthHash !== "string" ||
-      typeof frame.participantTokenHash !== "string"
+      typeof frame.participantToken !== "string" ||
+      frame.participantToken.length < 16
     ) {
       this.sendError(conn, "INVALID_FRAME", "Missing required join_room fields.", frame.requestId);
       return;
@@ -332,6 +382,7 @@ export class RoomEngine {
       return;
     }
 
+    const participantTokenHash = sha256Hex(frame.participantToken);
     const now = Date.now();
     const ipHash = sha256Hex(`${roomCode}:${conn.clientIp}`);
 
@@ -352,7 +403,7 @@ export class RoomEngine {
 
     // Check bans before admitting.
     if (
-      room.bannedTokenHashes.has(frame.participantTokenHash) ||
+      room.bannedTokenHashes.has(participantTokenHash) ||
       room.bannedIpHashes.has(ipHash)
     ) {
       this.sendError(conn, "BANNED", "You have been removed from this room.", frame.requestId);
@@ -374,7 +425,7 @@ export class RoomEngine {
     // Check if this is a reconnect matching an existing participantTokenHash.
     let existing: StoredParticipant | undefined;
     for (const p of room.participants.values()) {
-      if (constantTimeEqualHex(p.participantTokenHash, frame.participantTokenHash)) {
+      if (constantTimeEqualHex(p.participantTokenHash, participantTokenHash)) {
         existing = p;
         break;
       }
@@ -384,11 +435,11 @@ export class RoomEngine {
     let reconnected = false;
 
     if (existing) {
-      // Host reconnect requires matching hostControlTokenHash.
+      // Host reconnect requires matching raw hostControlToken (server hashes before compare).
       if (
         existing.role === "host" &&
-        (!frame.hostControlTokenHash ||
-          !constantTimeEqualHex(frame.hostControlTokenHash, room.hostControlTokenHash))
+        (typeof frame.hostControlToken !== "string" ||
+          !constantTimeEqualHex(sha256Hex(frame.hostControlToken), room.hostControlTokenHash))
       ) {
         this.sendError(conn, "UNAUTHORIZED", "Invalid host control credential.", frame.requestId);
         return;
@@ -426,7 +477,7 @@ export class RoomEngine {
 
       participant = {
         id: participantId,
-        participantTokenHash: frame.participantTokenHash,
+        participantTokenHash,
         handle: assignedHandle,
         displayName: (frame.displayName || assignedHandle).slice(0, 64),
         role: "guest",

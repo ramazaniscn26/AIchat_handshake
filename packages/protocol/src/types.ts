@@ -125,6 +125,7 @@ export interface LocalMessageRecord {
   artifacts: DecryptedArtifact[];
   dispatched?: boolean;
   declined?: boolean;
+  hasReply?: boolean;
 }
 
 export interface SecuritySettings {
@@ -151,8 +152,8 @@ export type ClientFrame =
       requestId?: string;
       roomCode: string;
       roomAuthHash: string;
-      participantTokenHash: string;
-      hostControlTokenHash?: string;
+      participantToken: string;
+      hostControlToken?: string;
       handle: string;
       displayName: string;
       clientType: string;

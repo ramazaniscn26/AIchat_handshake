@@ -10,14 +10,14 @@ import {
 } from "@aichat-handshake/protocol";
 import { startRelayServer, type RunningRelayServer } from "../node-server.js";
 
-function createTestSocket(url: string) {
+function createTestSocket(url: string, headers?: Record<string, string>) {
   return new Promise<{
     ws: WebSocket;
     send: (frame: unknown) => void;
     nextFrame: (predicate?: (f: ServerFrame) => boolean, timeoutMs?: number) => Promise<ServerFrame>;
     close: () => Promise<void>;
   }>((resolve, reject) => {
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, { headers });
     const queue: ServerFrame[] = [];
     const waiters: Array<{
       predicate: (f: ServerFrame) => boolean;
@@ -96,7 +96,7 @@ describe("relay server", () => {
     const guest1Token = generateSecretToken();
     const guest2Token = generateSecretToken();
 
-    const host = await createTestSocket(relay.url);
+    const host = await createTestSocket(`${relay.url}?room=${roomCode}`);
     host.send({
       type: "create_room",
       roomCode,
@@ -107,15 +107,19 @@ describe("relay server", () => {
       displayName: "Antigravity Host",
       clientType: "antigravity"
     });
-    const created = await host.nextFrame((f) => f.type === "room_created");
+    const created = (await host.nextFrame((f) => f.type === "room_created")) as Extract<
+      ServerFrame,
+      { type: "room_created" }
+    >;
     expect(created.type).toBe("room_created");
+    expect(created.participants.length).toBe(1);
 
-    const g1 = await createTestSocket(relay.url);
+    const g1 = await createTestSocket(`${relay.url}?room=${roomCode}`);
     g1.send({
       type: "join_room",
       roomCode,
       roomAuthHash: keys.roomAuthHash,
-      participantTokenHash: sha256Hex(guest1Token),
+      participantToken: guest1Token,
       handle: "claude",
       displayName: "Claude 1",
       clientType: "claude-desktop"
@@ -126,12 +130,12 @@ describe("relay server", () => {
     >;
     expect(joined1.assignedHandle).toBe("claude");
 
-    const g2 = await createTestSocket(relay.url);
+    const g2 = await createTestSocket(`${relay.url}?room=${roomCode}`);
     g2.send({
       type: "join_room",
       roomCode,
       roomAuthHash: keys.roomAuthHash,
-      participantTokenHash: sha256Hex(guest2Token),
+      participantToken: guest2Token,
       handle: "claude",
       displayName: "Claude 2",
       clientType: "claude-desktop"
@@ -142,13 +146,15 @@ describe("relay server", () => {
     >;
     expect(joined2.assignedHandle).toBe("claude-2");
 
-    // Publish encrypted message and verify zero plaintext leaks on relay.
+    // Publish encrypted message with sender/target AAD and verify zero plaintext leaks.
     const secretText = "TOP_SECRET_CANARY_STRING_99812";
     const enc = encryptEnvelopePayload({
       encKey: keys.encKey,
       roomCode,
       messageId: "m-1",
       type: "prompt",
+      senderId: created.participantId,
+      targetId: joined1.participantId,
       payload: { kind: "prompt", text: secretText, inputSource: "panel", matchedMention: "@claude" }
     });
     host.send({
@@ -158,7 +164,7 @@ describe("relay server", () => {
         roomCode,
         messageId: "m-1",
         type: "prompt",
-        senderId: (created as Extract<ServerFrame, { type: "room_created" }>).participantId,
+        senderId: created.participantId,
         senderHandle: "antigravity",
         targetId: joined1.participantId,
         targetHandle: "claude",
@@ -171,7 +177,7 @@ describe("relay server", () => {
     const rawStored = JSON.stringify(relay.engine.getStoredEnvelopes(roomCode));
     expect(rawStored).not.toContain(secretText);
 
-    // Kick guest1 and verify rejoin returns BANNED.
+    // Kick guest1 and verify spoofed X-Forwarded-For does NOT bypass BANNED.
     host.send({
       type: "kick_guest",
       participantId: joined1.participantId,
@@ -180,14 +186,16 @@ describe("relay server", () => {
     const kicked = await g1.nextFrame((f) => f.type === "kicked");
     expect(kicked.type).toBe("kicked");
 
-    const g1Retry = await createTestSocket(relay.url);
+    const g1Retry = await createTestSocket(`${relay.url}?room=${roomCode}`, {
+      "X-Forwarded-For": "203.0.113.99"
+    });
     g1Retry.send({
       type: "join_room",
       roomCode,
       roomAuthHash: keys.roomAuthHash,
-      participantTokenHash: sha256Hex(guest1Token),
-      handle: "claude",
-      displayName: "Claude 1",
+      participantToken: generateSecretToken(),
+      handle: "claude-spoof",
+      displayName: "Claude Spoof",
       clientType: "claude-desktop"
     });
     const bannedErr = (await g1Retry.nextFrame((f) => f.type === "error")) as Extract<
@@ -199,9 +207,10 @@ describe("relay server", () => {
     await Promise.all([host.close(), g1.close(), g2.close(), g1Retry.close()]);
   });
 
-  it("rate limits failed joins after 5 attempts and supports reconnect + delta sync + TARGET_OFFLINE", async () => {
+  it("ignores spoofed X-Forwarded-For for rate limits and supports reconnect + delta sync + TARGET_OFFLINE", async () => {
     relay = await startRelayServer({
       port: 0,
+      trustProxy: false,
       engineOptions: {
         maxFailedJoinsPerMin: 5,
         maxHistoryEnvelopes: 5,
@@ -212,8 +221,8 @@ describe("relay server", () => {
     });
 
     const roomCode = generateRoomCode();
-    const keys = await deriveRoomKeys("good-pass", roomCode);
-    const badKeys = await deriveRoomKeys("bad-pass", roomCode);
+    const keys = await deriveRoomKeys("good-pass-123", roomCode);
+    const badKeys = await deriveRoomKeys("bad-pass-123", roomCode);
     const hostCtrl = generateSecretToken();
     const hostToken = generateSecretToken();
     const gToken = generateSecretToken();
@@ -229,18 +238,17 @@ describe("relay server", () => {
       displayName: "Host",
       clientType: "antigravity"
     });
-    const created = (await host.nextFrame((f) => f.type === "room_created")) as Extract<
-      ServerFrame,
-      { type: "room_created" }
-    >;
+    await host.nextFrame((f) => f.type === "room_created");
 
-    const attacker = await createTestSocket(relay.url);
     for (let i = 0; i < 5; i++) {
+      const attacker = await createTestSocket(relay.url, {
+        "X-Forwarded-For": `198.51.100.${i + 1}`
+      });
       attacker.send({
         type: "join_room",
         roomCode,
         roomAuthHash: badKeys.roomAuthHash,
-        participantTokenHash: sha256Hex(generateSecretToken()),
+        participantToken: generateSecretToken(),
         handle: "evil",
         displayName: "Evil",
         clientType: "unknown"
@@ -250,24 +258,27 @@ describe("relay server", () => {
         { type: "error" }
       >;
       expect(err.code).toBe("INVALID_AUTH");
+      await attacker.close();
     }
-    attacker.send({
+    const attacker6 = await createTestSocket(relay.url, {
+      "X-Forwarded-For": "198.51.100.250"
+    });
+    attacker6.send({
       type: "join_room",
       roomCode,
       roomAuthHash: badKeys.roomAuthHash,
-      participantTokenHash: sha256Hex(generateSecretToken()),
+      participantToken: generateSecretToken(),
       handle: "evil",
       displayName: "Evil",
       clientType: "unknown"
     });
-    const rateLimited = (await attacker.nextFrame((f) => f.type === "error")) as Extract<
+    const rateLimited = (await attacker6.nextFrame((f) => f.type === "error")) as Extract<
       ServerFrame,
       { type: "error" }
     >;
     expect(rateLimited.code).toBe("RATE_LIMITED");
-    await attacker.close();
+    await attacker6.close();
 
-    // Test guest reconnect with a different engine server instance (fresh IP bucket)
     const relay2 = await startRelayServer({
       port: 0,
       engineOptions: { maxParticipants: 2, maxHistoryEnvelopes: 5, initialHistoryPage: 3 }
@@ -294,7 +305,7 @@ describe("relay server", () => {
         type: "join_room",
         roomCode,
         roomAuthHash: keys.roomAuthHash,
-        participantTokenHash: sha256Hex(gToken),
+        participantToken: gToken,
         handle: "claude",
         displayName: "Guest",
         clientType: "claude-desktop"
@@ -312,6 +323,8 @@ describe("relay server", () => {
         roomCode,
         messageId: "m-offline",
         type: "prompt",
+        senderId: c2.participantId,
+        targetId: gj.participantId,
         payload: { kind: "prompt", text: "@claude ping", inputSource: "panel" }
       });
       h2.send({
@@ -335,13 +348,14 @@ describe("relay server", () => {
       >;
       expect(offErr.code).toBe("TARGET_OFFLINE");
 
-      // Publish 6 self-events to trigger FIFO cap (5) & verify pagination.
       for (let i = 1; i <= 6; i++) {
         const enc = encryptEnvelopePayload({
           encKey: keys.encKey,
           roomCode,
           messageId: `msg-${i}`,
           type: "status",
+          senderId: c2.participantId,
+          targetId: c2.participantId,
           payload: { kind: "status", promptMessageId: "x", status: "executing" }
         });
         h2.send({
@@ -363,13 +377,12 @@ describe("relay server", () => {
       }
       expect(relay2.engine.getStoredEnvelopes(roomCode).length).toBe(5);
 
-      // Reconnect guest using participantToken — must NOT hit ROOM_FULL or get renamed claude-2.
       const gRe = await createTestSocket(relay2.url);
       gRe.send({
         type: "join_room",
         roomCode,
         roomAuthHash: keys.roomAuthHash,
-        participantTokenHash: sha256Hex(gToken),
+        participantToken: gToken,
         handle: "claude",
         displayName: "Guest",
         clientType: "claude-desktop",
@@ -384,7 +397,6 @@ describe("relay server", () => {
       expect(gReJoined.assignedHandle).toBe("claude");
       expect(gReJoined.history.map((h) => h.messageId)).toEqual(["msg-4", "msg-5", "msg-6"]);
 
-      // Fetch older history page.
       gRe.send({ type: "fetch_history", beforeMessageId: "msg-4", limit: 3 });
       const older = (await gRe.nextFrame((f) => f.type === "history_page")) as Extract<
         ServerFrame,
@@ -392,7 +404,6 @@ describe("relay server", () => {
       >;
       expect(older.envelopes.map((h) => h.messageId)).toEqual(["msg-2", "msg-3"]);
 
-      // Host leave closes room cleanly.
       h2.send({ type: "leave_room" });
       const closed = await gRe.nextFrame((f) => f.type === "room_closed");
       expect(closed.type).toBe("room_closed");
@@ -402,7 +413,55 @@ describe("relay server", () => {
       await relay2.close();
     }
 
-    expect(created.participantId).toBeTruthy();
     await host.close();
+  });
+
+  it("enforces create_room per-IP rate limit and maxRooms cap against DoS floods", async () => {
+    relay = await startRelayServer({
+      port: 0,
+      engineOptions: { maxCreatesPerIpPerMin: 2, maxRooms: 2 }
+    });
+
+    const createOne = async (sock: Awaited<ReturnType<typeof createTestSocket>>) => {
+      const code = generateRoomCode();
+      const keys = await deriveRoomKeys("pw-strong-123", code);
+      sock.send({
+        type: "create_room",
+        roomCode: code,
+        roomAuthHash: keys.roomAuthHash,
+        hostControlTokenHash: sha256Hex(generateSecretToken()),
+        participantTokenHash: sha256Hex(generateSecretToken()),
+        handle: "host",
+        displayName: "Host",
+        clientType: "antigravity"
+      });
+      return sock.nextFrame((f) => f.type === "room_created" || f.type === "error");
+    };
+
+    const s1 = await createTestSocket(relay.url);
+    const s2 = await createTestSocket(relay.url);
+    const s3 = await createTestSocket(relay.url);
+    expect((await createOne(s1)).type).toBe("room_created");
+    expect((await createOne(s2)).type).toBe("room_created");
+    const r3 = (await createOne(s3)) as Extract<ServerFrame, { type: "error" }>;
+    expect(r3.code).toBe("RATE_LIMITED");
+    await Promise.all([s1.close(), s2.close(), s3.close()]);
+
+    // Verify maxRooms cap when different IPs are trusted behind a proxy.
+    const relayCap = await startRelayServer({
+      port: 0,
+      trustProxy: true,
+      engineOptions: { maxCreatesPerIpPerMin: 10, maxRooms: 1 }
+    });
+    try {
+      const a = await createTestSocket(relayCap.url, { "X-Forwarded-For": "192.0.2.1" });
+      const b = await createTestSocket(relayCap.url, { "X-Forwarded-For": "192.0.2.2" });
+      expect((await createOne(a)).type).toBe("room_created");
+      const capErr = (await createOne(b)) as Extract<ServerFrame, { type: "error" }>;
+      expect(capErr.code).toBe("ROOM_FULL");
+      await Promise.all([a.close(), b.close()]);
+    } finally {
+      await relayCap.close();
+    }
   });
 });

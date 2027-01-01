@@ -16,7 +16,9 @@
     "test": "vitest run",
     "relay": "node packages/relay/dist/node-server.js",
     "install:antigravity": "node scripts/install-antigravity-plugin.mjs",
-    "install:claude": "node claude-desktop/install-claude-desktop.mjs"
+    "install:claude": "node claude-desktop/install-claude-desktop.mjs",
+    "setup:antigravity": "npm run build && npm run install:antigravity",
+    "setup:claude": "npm run build && npm run install:claude"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

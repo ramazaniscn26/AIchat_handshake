@@ -13,7 +13,9 @@ import {
   normalizeHandle,
   parseRemotePromptSentinel,
   parseTargetHandle,
-  sha256Hex
+  sanitizeArtifactFilename,
+  sha256Hex,
+  validateRelayUrl
 } from "../index.js";
 
 describe("protocol crypto", () => {
@@ -48,6 +50,8 @@ describe("protocol crypto", () => {
       roomCode,
       messageId: "msg-1",
       type: "prompt",
+      senderId: "p-host",
+      targetId: "p-guest",
       payload
     });
     const enc2 = encryptEnvelopePayload({
@@ -55,6 +59,8 @@ describe("protocol crypto", () => {
       roomCode,
       messageId: "msg-1",
       type: "prompt",
+      senderId: "p-host",
+      targetId: "p-guest",
       payload
     });
 
@@ -65,6 +71,8 @@ describe("protocol crypto", () => {
         roomCode,
         messageId: "msg-1",
         type: "prompt",
+        senderId: "p-host",
+        targetId: "p-guest",
         ...enc1
       })
     ).toEqual(payload);
@@ -75,19 +83,23 @@ describe("protocol crypto", () => {
         roomCode,
         messageId: "msg-1",
         type: "prompt",
+        senderId: "p-host",
+        targetId: "p-guest",
         ...enc1
       })
     ).toThrow();
   });
 
-  it("rejects AAD tampering across roomCode, messageId, or type", async () => {
+  it("rejects AAD tampering across roomCode, messageId, type, senderId, or targetId", async () => {
     const roomCode = "HSK-TEST-02";
-    const keys = await deriveRoomKeys("pw", roomCode);
+    const keys = await deriveRoomKeys("pw-strong-123", roomCode);
     const enc = encryptEnvelopePayload({
       encKey: keys.encKey,
       roomCode,
       messageId: "msg-1",
       type: "prompt",
+      senderId: "p-host",
+      targetId: "p-guest",
       payload: { text: "secret" }
     });
 
@@ -97,6 +109,8 @@ describe("protocol crypto", () => {
         roomCode: "HSK-OTHR-99",
         messageId: "msg-1",
         type: "prompt",
+        senderId: "p-host",
+        targetId: "p-guest",
         ...enc
       })
     ).toThrow();
@@ -107,6 +121,8 @@ describe("protocol crypto", () => {
         roomCode,
         messageId: "msg-2",
         type: "prompt",
+        senderId: "p-host",
+        targetId: "p-guest",
         ...enc
       })
     ).toThrow();
@@ -117,6 +133,32 @@ describe("protocol crypto", () => {
         roomCode,
         messageId: "msg-1",
         type: "reply",
+        senderId: "p-host",
+        targetId: "p-guest",
+        ...enc
+      })
+    ).toThrow();
+
+    expect(() =>
+      decryptEnvelopePayload({
+        encKey: keys.encKey,
+        roomCode,
+        messageId: "msg-1",
+        type: "prompt",
+        senderId: "p-spoofed",
+        targetId: "p-guest",
+        ...enc
+      })
+    ).toThrow();
+
+    expect(() =>
+      decryptEnvelopePayload({
+        encKey: keys.encKey,
+        roomCode,
+        messageId: "msg-1",
+        type: "prompt",
+        senderId: "p-host",
+        targetId: "p-other",
         ...enc
       })
     ).toThrow();
@@ -211,5 +253,40 @@ describe("protocol routing", () => {
     expect(localFormatted).toContain("[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_456]");
     expect(localFormatted).toContain('handshake_publish_reply({ promptMessageId: "prm_456"');
     expect(parseRemotePromptSentinel(localFormatted)).toBeNull();
+  });
+
+  it("validates relay URLs against SSRF and plaintext remote traffic", () => {
+    expect(validateRelayUrl("ws://127.0.0.1:8787/ws")).toBe("ws://127.0.0.1:8787/ws");
+    expect(validateRelayUrl("ws://localhost:8787/ws")).toBe("ws://localhost:8787/ws");
+    expect(validateRelayUrl("wss://relay.example.com/ws")).toBe("wss://relay.example.com/ws");
+
+    expect(() => validateRelayUrl("http://127.0.0.1:8787/ws")).toThrow();
+    expect(() => validateRelayUrl("ws://evil.example.com/ws")).toThrow();
+    expect(() => validateRelayUrl("wss://user:pass@relay.example.com/ws")).toThrow();
+    expect(() => validateRelayUrl("wss://169.254.169.254/ws")).toThrow();
+    expect(() => validateRelayUrl("ws://127.0.0.1:5387/api")).toThrow();
+  });
+
+  it("sanitizes artifact filenames and flags executable/active extensions", () => {
+    expect(sanitizeArtifactFilename("../../evil.command")).toEqual({
+      safeName: "evil.command",
+      isExecutableRisk: true
+    });
+    expect(sanitizeArtifactFilename("..\\dropper.sh")).toEqual({
+      safeName: "dropper.sh",
+      isExecutableRisk: true
+    });
+    expect(sanitizeArtifactFilename("report.html")).toEqual({
+      safeName: "report.html",
+      isExecutableRisk: true
+    });
+    expect(sanitizeArtifactFilename("notes.md")).toEqual({
+      safeName: "notes.md",
+      isExecutableRisk: false
+    });
+    expect(sanitizeArtifactFilename("../../../")).toEqual({
+      safeName: "artifact.txt",
+      isExecutableRisk: false
+    });
   });
 });

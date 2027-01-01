@@ -68,23 +68,34 @@ export function deriveRoomKeys(
   });
 }
 
-function buildAad(roomCode: string, messageId: string, type: EventType): Buffer {
-  return Buffer.from(`${roomCode}:${messageId}:${type}`, "utf8");
+function buildAad(
+  roomCode: string,
+  messageId: string,
+  type: EventType,
+  senderId: string,
+  targetId: string
+): Buffer {
+  return Buffer.from(`${roomCode}:${messageId}:${type}:${senderId}:${targetId}`, "utf8");
 }
 
 /**
- * Encrypt an envelope JSON payload with AES-256-GCM, random 96-bit IV, and room/message/type AAD.
+ * Encrypt an envelope JSON payload with AES-256-GCM, random 96-bit IV, and
+ * room/message/type/sender/target-bound AAD.
  */
 export function encryptEnvelopePayload(params: {
   encKey: Buffer;
   roomCode: string;
   messageId: string;
   type: EventType;
+  senderId: string;
+  targetId: string;
   payload: unknown;
 }): { ivB64: string; tagB64: string; ciphertextB64: string } {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", params.encKey, iv);
-  cipher.setAAD(buildAad(params.roomCode, params.messageId, params.type));
+  cipher.setAAD(
+    buildAad(params.roomCode, params.messageId, params.type, params.senderId, params.targetId)
+  );
   const plaintext = Buffer.from(JSON.stringify(params.payload), "utf8");
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -104,6 +115,8 @@ export function decryptEnvelopePayload<T>(params: {
   roomCode: string;
   messageId: string;
   type: EventType;
+  senderId: string;
+  targetId: string;
   ivB64: string;
   tagB64: string;
   ciphertextB64: string;
@@ -113,7 +126,9 @@ export function decryptEnvelopePayload<T>(params: {
   const ciphertext = Buffer.from(params.ciphertextB64, "base64");
 
   const decipher = createDecipheriv("aes-256-gcm", params.encKey, iv);
-  decipher.setAAD(buildAad(params.roomCode, params.messageId, params.type));
+  decipher.setAAD(
+    buildAad(params.roomCode, params.messageId, params.type, params.senderId, params.targetId)
+  );
   decipher.setAuthTag(tag);
 
   const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);

@@ -142,10 +142,10 @@ describe("mcp-server RelayClient integration", () => {
     host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
     guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
 
-    const created = await host.createRoom({ password: "pw-1234", handle: "antigravity" });
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "antigravity" });
     const joined = await guest.joinRoom({
       roomCode: created.roomCode,
-      password: "pw-1234",
+      password: "strong-pw-1234",
       handle: "claude"
     });
     await new Promise((r) => setTimeout(r, 50));
@@ -172,6 +172,14 @@ describe("mcp-server RelayClient integration", () => {
     const latestPending = Object.values(guest.store.getPendingPrompts().prompts)
       .filter((p) => p.status === "pending")[0];
     expect(latestPending).toBeTruthy();
+
+    // Persistence guard: markPromptDispatched prevents double-dispatch on panel reopen.
+    guest.markPromptDispatched(latestPending.messageId);
+    const snapAfterDispatch = guest.getSnapshot();
+    expect(
+      snapAfterDispatch.messages.find((m) => m.messageId === latestPending.messageId)?.dispatched
+    ).toBe(true);
+
     await guest.declinePrompt(latestPending.messageId, "No thanks");
     const decRes = await decWait;
     expect(decRes.replyStatus).toBe("declined");
@@ -182,8 +190,20 @@ describe("mcp-server RelayClient integration", () => {
     expect(guest.getSnapshot().connected).toBe(false);
 
     await expect(
-      guest.joinRoom({ roomCode: created.roomCode, password: "pw-1234", handle: "claude" })
+      guest.joinRoom({ roomCode: created.roomCode, password: "strong-pw-1234", handle: "claude" })
     ).rejects.toThrow(/BANNED/);
+
+    // Enforce min 8-char password and encrypted wss:// for remote relays.
+    await expect(
+      host.createRoom({ password: "short", handle: "antigravity" })
+    ).rejects.toThrow(/8 characters/);
+    await expect(
+      host.createRoom({
+        password: "strong-pw-1234",
+        relayUrl: "ws://evil.example.com/ws",
+        handle: "antigravity"
+      })
+    ).rejects.toThrow(/wss:\/\//);
 
     // Verify self-contained SEP-1865 UI HTML bundle.
     const uiPath = path.resolve(import.meta.dirname, "../../dist/ui/room.html");

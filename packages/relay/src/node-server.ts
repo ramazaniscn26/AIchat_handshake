@@ -7,6 +7,7 @@ import { RoomEngine, type RoomEngineOptions } from "./room-engine.js";
 export interface StartRelayServerOptions {
   host?: string;
   port?: number;
+  trustProxy?: boolean;
   engineOptions?: RoomEngineOptions;
 }
 
@@ -27,6 +28,7 @@ export async function startRelayServer(
   const host = options.host ?? process.env.HOST ?? "127.0.0.1";
   const requestedPort =
     options.port ?? (process.env.PORT ? Number.parseInt(process.env.PORT, 10) : 8787);
+  const trustProxy = options.trustProxy ?? process.env.TRUST_PROXY === "true";
 
   const engine = new RoomEngine(options.engineOptions);
 
@@ -66,11 +68,17 @@ export async function startRelayServer(
 
   wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     const connId = `c_${nextConnSeq++}`;
-    const forwarded = req.headers["x-forwarded-for"];
-    const clientIp =
-      (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : undefined) ||
-      req.socket.remoteAddress ||
-      "unknown";
+    let clientIp = req.socket.remoteAddress || "unknown";
+    if (trustProxy) {
+      const cfIp = req.headers["cf-connecting-ip"];
+      const forwarded = req.headers["x-forwarded-for"];
+      const proxyIp =
+        (typeof cfIp === "string" ? cfIp.trim() : undefined) ||
+        (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : undefined);
+      if (proxyIp) {
+        clientIp = proxyIp;
+      }
+    }
 
     engine.registerConnection({
       id: connId,

@@ -7,7 +7,7 @@ export interface PendingRemotePromptRecord {
   senderHandle: string;
   promptText: string;
   receivedAt: number;
-  status: "pending" | "in_progress" | "completed" | "declined" | "disabled";
+  status: "pending" | "dispatched" | "in_progress" | "completed" | "declined" | "disabled";
 }
 
 export interface PendingRemotePromptsFile {

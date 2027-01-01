@@ -7,6 +7,7 @@ import {
   formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
   parseTargetHandle,
+  sanitizeArtifactFilename,
   type DecryptedArtifact,
   type LocalMessageRecord,
   type ParticipantInfo,
@@ -194,6 +195,7 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   if (msg.type !== "prompt") return;
   if (msg.origin !== "remote") return;
   if (msg.targetId !== s.participantId) return;
+  if (msg.hasReply || msg.dispatched) return;
   if (state.dispatchedIds.has(msg.messageId) || state.autoFailedIds.has(msg.messageId) || state.declinedIds.has(msg.messageId)) return;
   if (msg.status === "declined" || msg.status === "target_disabled") return;
   if (!s.settings.allowRemoteTrigger) return;
@@ -201,6 +203,7 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   if (!state.canSendMessage) return;
 
   state.dispatchedIds.add(msg.messageId);
+  await callAppTool("app_mark_dispatched", { messageId: msg.messageId }).catch(() => {});
   const ok = await dispatchToHostConversation(msg.text ?? "", {
     isRemote: true,
     messageId: msg.messageId,
@@ -246,6 +249,8 @@ function renderMessage(msg: LocalMessageRecord): string {
     msg.type === "prompt" &&
     msg.origin === "remote" &&
     isTargetingSelf &&
+    !msg.hasReply &&
+    !msg.dispatched &&
     !state.dispatchedIds.has(msg.messageId) &&
     !state.declinedIds.has(msg.messageId) &&
     msg.status !== "declined" &&
@@ -267,8 +272,8 @@ function renderMessage(msg: LocalMessageRecord): string {
           ${
             state.canSendMessage
               ? state.autoFailedIds.has(msg.messageId)
-                ? "Otomatik yönlendirme reddedildi — onayınız bekleniyor:"
-                : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı:`
+                ? "Otomatik yönlendirme reddedildi — onayınız bekleniyor (Antigravity dışı istemcilerde boş sohbet önerilir):"
+                : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı (Antigravity dışı istemcilerde boş sohbet önerilir):`
               : "Uzak prompt geldi. Çalıştırmak için paneli bir sohbet penceresinde açın."
           }
         </span>
@@ -356,9 +361,10 @@ function render(): void {
               : ""
           }
           <div class="field">
-            <label for="inp-password">Oda Şifresi (Uçtan uca şifreleme anahtarı)</label>
+            <label for="inp-password">Oda Şifresi (En az 8 karakter, uçtan uca şifreleme anahtarı)</label>
             <div class="field-row">
-              <input id="inp-password" type="text" placeholder="Güçlü bir şifre girin" autocomplete="off" />
+              <input id="inp-password" type="password" placeholder="Güçlü bir şifre girin (min 8 karakter)" autocomplete="off" />
+              <button id="btn-toggle-pw" type="button">Göster</button>
               ${state.mode === "create" ? `<button id="btn-gen-pw" type="button">Üret</button>` : ""}
             </div>
           </div>
@@ -432,6 +438,11 @@ function render(): void {
       <label><input id="chk-autorun" type="checkbox" ${s.settings.autoRunSafe ? "checked" : ""} /> Otomatik Çalıştır</label>
       <label><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> Uzaktan @tetikleme</label>
     </div>
+    ${
+      !state.canSendMessage
+        ? `<div class="banner info" style="margin:6px 12px 0;">Salt-izleme modu (sol menü): Mesajlarınızın ajanınız tarafından yanıtlanması için paneli bir sohbetin sağ yan panelinden (<code>+</code> → Handshake) açın.</div>`
+        : ""
+    }
     ${state.errorMessage ? `<div class="banner error" style="margin:6px 12px 0;">${escapeHtml(state.errorMessage)}</div>` : ""}
     <div class="feed" id="feed">
       ${
@@ -469,9 +480,26 @@ function bindSetupEvents(): void {
     state.errorMessage = null;
     render();
   });
+  document.getElementById("btn-toggle-pw")?.addEventListener("click", (ev) => {
+    const pwInput = document.getElementById("inp-password") as HTMLInputElement | null;
+    const btn = ev.currentTarget as HTMLButtonElement | null;
+    if (!pwInput || !btn) return;
+    if (pwInput.type === "password") {
+      pwInput.type = "text";
+      btn.textContent = "Gizle";
+    } else {
+      pwInput.type = "password";
+      btn.textContent = "Göster";
+    }
+  });
   document.getElementById("btn-gen-pw")?.addEventListener("click", () => {
     const pwInput = document.getElementById("inp-password") as HTMLInputElement | null;
-    if (pwInput) pwInput.value = generatePassword();
+    if (pwInput) {
+      pwInput.value = generatePassword();
+      pwInput.type = "text";
+      const toggle = document.getElementById("btn-toggle-pw");
+      if (toggle) toggle.textContent = "Gizle";
+    }
   });
   document.getElementById("btn-submit-room")?.addEventListener("click", async () => {
     const password = (document.getElementById("inp-password") as HTMLInputElement | null)?.value.trim() ?? "";
@@ -577,6 +605,7 @@ function bindRoomEvents(): void {
       const msg = state.snapshot.messages.find((m) => m.messageId === id);
       if (!msg) return;
       state.dispatchedIds.add(id);
+      await callAppTool("app_mark_dispatched", { messageId: id }).catch(() => {});
       const ok = await dispatchToHostConversation(msg.text ?? "", {
         isRemote: true,
         messageId: msg.messageId,
@@ -613,14 +642,24 @@ function bindRoomEvents(): void {
           "app_export_artifact",
           { artifactId: id, mode: "download_payload" }
         );
+        const { safeName, isExecutableRisk } = sanitizeArtifactFilename(res.name);
+        if (
+          isExecutableRisk &&
+          typeof window !== "undefined" &&
+          !window.confirm(
+            `Güvenlik uyarısı: "${safeName}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`
+          )
+        ) {
+          return;
+        }
         const binary = atob(res.contentBase64);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const blob = new Blob([bytes], { type: res.mimeType });
+        const blob = new Blob([bytes], { type: "application/octet-stream" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = res.name;
+        a.download = safeName;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       } catch (err) {
@@ -667,8 +706,13 @@ async function sendComposerMessage(): Promise<void> {
       targetHandle: string;
     }>("app_send_message", { text });
     if (res.routedToSelf) {
-      // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
-      await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
+      if (!state.canSendMessage) {
+        state.errorMessage =
+          "Mesaj odaya gönderildi ancak bu salt-izleme görünümünde (sol menü) ajanınız otomatik tetiklenemez. Lütfen paneli bir sohbetin sağ yan panelinden açın.";
+      } else {
+        // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
+        await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
+      }
     } else if (!res.targetOnline) {
       state.errorMessage = `@${res.targetHandle} şu an çevrimdışı.`;
     }
