@@ -94,6 +94,8 @@ describe("universal auto-installer (scripts/install.mjs)", () => {
     expect(manifest.logo).toBe("assets/logo.svg");
     expect(manifest.suggestedPrompts.length).toBe(3);
     expect(fs.existsSync(path.join(agyPluginDir, "assets", "logo.svg"))).toBe(true);
+    expect(fs.existsSync(path.join(agyPluginDir, "sidecars", "dispatcher", "sidecar.json"))).toBe(true);
+    expect(fs.existsSync(path.join(agyPluginDir, "sidecars", "dispatcher", "dispatcher.mjs"))).toBe(true);
 
     // Verify Gemini CLI merged with backup & skill.
     const geminiAfter = JSON.parse(fs.readFileSync(geminiSettings, "utf8"));
@@ -202,8 +204,8 @@ describe("universal auto-installer (scripts/install.mjs)", () => {
     expect(res.status).toBe(0);
     const report = JSON.parse(res.stdout);
     expect(report.ok).toBe(true);
-    expect(report.totalTools).toBe(18);
-    expect(report.totalPrompts).toBe(5);
+    expect(report.totalTools).toBe(20);
+    expect(report.totalPrompts).toBe(6);
     expect(report.uiMimeType).toBe("text/html;profile=mcp-app");
     expect(report.stderr).toBe("");
   });

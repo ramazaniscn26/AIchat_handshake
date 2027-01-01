@@ -32,6 +32,8 @@ interface RoomSnapshot {
   pendingCount: number;
   cursor: number;
   lastError: string | null;
+  sidecarDispatchAvailable?: boolean;
+  linkedConversationId?: string | null;
 }
 
 interface UiState {
@@ -43,6 +45,8 @@ interface UiState {
   dispatchedIds: Set<string>;
   autoFailedIds: Set<string>;
   declinedIds: Set<string>;
+  ensuredRooms: Set<string>;
+  ensuringRoom: boolean;
   canSendMessage: boolean;
 }
 
@@ -66,7 +70,9 @@ const state: UiState = {
     },
     pendingCount: 0,
     cursor: 0,
-    lastError: null
+    lastError: null,
+    sidecarDispatchAvailable: false,
+    linkedConversationId: null
   },
   mode: "create",
   statusMessage: null,
@@ -75,10 +81,12 @@ const state: UiState = {
   dispatchedIds: new Set(),
   autoFailedIds: new Set(),
   declinedIds: new Set(),
+  ensuredRooms: new Set(),
+  ensuringRoom: false,
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.3.0" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.4.0" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -151,43 +159,93 @@ function generatePassword(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
+function canExecuteLocally(): boolean {
+  return state.canSendMessage || Boolean(state.snapshot.sidecarDispatchAvailable);
+}
+
+async function ensureRoomConversationIfNeeded(): Promise<void> {
+  const s = state.snapshot;
+  if (!s.roomCode) return;
+  if (state.canSendMessage) return;
+  if (!s.sidecarDispatchAvailable) return;
+  if (s.linkedConversationId) return;
+  if (state.ensuredRooms.has(s.roomCode) || state.ensuringRoom) return;
+
+  const roomCode = s.roomCode;
+  state.ensuringRoom = true;
+  state.ensuredRooms.add(roomCode);
+  render();
+  try {
+    const res = await callAppTool<{ ok: boolean; conversationId: string | null; error?: string }>(
+      "app_ensure_room_conversation",
+      {}
+    );
+    if (!res.ok) {
+      state.ensuredRooms.delete(roomCode);
+      state.errorMessage = res.error ?? "Otomatik Antigravity sohbeti oluşturulamadı.";
+    } else {
+      const snap = await callAppTool<RoomSnapshot>("app_get_state");
+      state.snapshot = snap;
+    }
+  } catch (err) {
+    state.ensuredRooms.delete(roomCode);
+    state.errorMessage = err instanceof Error ? err.message : String(err);
+  } finally {
+    state.ensuringRoom = false;
+    render();
+  }
+}
+
 async function dispatchToHostConversation(
   text: string,
   opts: { isRemote: boolean; messageId?: string; senderHandle?: string }
 ): Promise<boolean> {
-  if (!state.canSendMessage) return false;
-  try {
-    const payload: Record<string, unknown> = {
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text:
-            opts.isRemote && opts.messageId && opts.senderHandle
-              ? formatRemotePromptEnvelope({
-                  messageId: opts.messageId,
-                  senderHandle: opts.senderHandle,
-                  text
-                })
-              : opts.messageId
-                ? formatLocalPromptEnvelope({
+  if (state.canSendMessage) {
+    try {
+      const payload: Record<string, unknown> = {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              opts.isRemote && opts.messageId && opts.senderHandle
+                ? formatRemotePromptEnvelope({
                     messageId: opts.messageId,
+                    senderHandle: opts.senderHandle,
                     text
                   })
-                : text
-        }
-      ]
-    };
-    if (opts.isRemote) {
-      payload._meta = { "com.google.antigravity/message": { target: "new" } };
+                : opts.messageId
+                  ? formatLocalPromptEnvelope({
+                      messageId: opts.messageId,
+                      text
+                    })
+                  : text
+          }
+        ]
+      };
+      if (opts.isRemote) {
+        payload._meta = { "com.google.antigravity/message": { target: "new" } };
+      }
+      const res = await app.sendMessage(
+        payload as Parameters<typeof app.sendMessage>[0]
+      );
+      return !res.isError;
+    } catch {
+      return false;
     }
-    const res = await app.sendMessage(
-      payload as Parameters<typeof app.sendMessage>[0]
-    );
-    return !res.isError;
-  } catch {
-    return false;
   }
+  if (state.snapshot.sidecarDispatchAvailable && opts.messageId) {
+    try {
+      const res = await callAppTool<{ ok: boolean }>("app_dispatch_prompt", {
+        messageId: opts.messageId,
+        isRemote: opts.isRemote
+      });
+      return Boolean(res.ok);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
@@ -200,7 +258,7 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   if (msg.status === "declined" || msg.status === "target_disabled") return;
   if (!s.settings.allowRemoteTrigger) return;
   if (!s.settings.autoRunSafe || s.settings.securityMode !== "safe_chat") return;
-  if (!state.canSendMessage) return;
+  if (!canExecuteLocally()) return;
 
   state.dispatchedIds.add(msg.messageId);
   await callAppTool("app_mark_dispatched", { messageId: msg.messageId }).catch(() => {});
@@ -270,7 +328,7 @@ function renderMessage(msg: LocalMessageRecord): string {
       <div class="dispatch-card">
         <span>
           ${
-            state.canSendMessage
+            canExecuteLocally()
               ? state.autoFailedIds.has(msg.messageId)
                 ? "Otomatik yönlendirme reddedildi — onayınız bekleniyor (Antigravity dışı istemcilerde boş sohbet önerilir):"
                 : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı (Antigravity dışı istemcilerde boş sohbet önerilir):`
@@ -278,7 +336,7 @@ function renderMessage(msg: LocalMessageRecord): string {
           }
         </span>
         ${
-          state.canSendMessage
+          canExecuteLocally()
             ? `<div class="dispatch-actions">
                 <button class="small primary" data-run-prompt="${escapeHtml(msg.messageId)}">Çalıştır</button>
                 <button class="small danger" data-decline-prompt="${escapeHtml(msg.messageId)}">Reddet</button>
@@ -440,7 +498,15 @@ function render(): void {
     </div>
     ${
       !state.canSendMessage
-        ? `<div class="banner info" style="margin:6px 12px 0;">Salt-izleme modu (sol menü): Mesajlarınızın ajanınız tarafından yanıtlanması için paneli bir sohbetin sağ yan panelinden (<code>+</code> → Handshake) açın.</div>`
+        ? s.sidecarDispatchAvailable
+          ? `<div class="banner info" style="margin:6px 12px 0;">${
+              state.ensuringRoom
+                ? "Bu oda için otomatik Antigravity sohbeti oluşturuluyor…"
+                : s.linkedConversationId
+                  ? "Otomatik sohbet bağlı ✓ — Bu tam ekran panelden yazdığınız promptlar doğrudan Antigravity'de çalışır."
+                  : "Otomatik sohbet köprüsü aktif ✓ — İlk mesajınızla veya odayla bağlantılı yeni Antigravity sohbeti otomatik açılır."
+            }</div>`
+          : `<div class="banner info" style="margin:6px 12px 0;">Salt-izleme modu (sohbet bağlı değil): Sol menüden otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin veya paneli bir sohbetin sağ yan panelinden (<code>+</code> → Handshake) açın.</div>`
         : ""
     }
     ${state.errorMessage ? `<div class="banner error" style="margin:6px 12px 0;">${escapeHtml(state.errorMessage)}</div>` : ""}
@@ -714,12 +780,15 @@ async function sendComposerMessage(): Promise<void> {
       targetHandle: string;
     }>("app_send_message", { text });
     if (res.routedToSelf) {
-      if (!state.canSendMessage) {
+      if (!canExecuteLocally()) {
         state.errorMessage =
-          "Mesaj odaya gönderildi ancak bu salt-izleme görünümünde (sol menü) ajanınız otomatik tetiklenemez. Lütfen paneli bir sohbetin sağ yan panelinden açın.";
+          "Mesaj odaya gönderildi ancak bu salt-izleme görünümünde (sol menü) ajanınız otomatik tetiklenemez. Eklentiler → AIchat_handshake üzerinden eklentiyi etkinleştirin veya paneli bir sohbetin sağ yan panelinden açın.";
       } else {
         // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
-        await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
+        const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
+        if (!ok) {
+          state.errorMessage = "Yerel prompt Antigravity sohbetine yönlendirilemedi.";
+        }
       }
     } else if (!res.targetOnline) {
       state.errorMessage = `@${res.targetHandle} şu an çevrimdışı.`;
@@ -736,6 +805,9 @@ async function hydrate(): Promise<void> {
     const snap = await callAppTool<RoomSnapshot>("app_get_state");
     state.snapshot = snap;
     state.errorMessage = null;
+    if (snap.roomCode) {
+      void ensureRoomConversationIfNeeded();
+    }
     for (const msg of snap.messages) {
       void maybeAutoDispatch(msg);
     }

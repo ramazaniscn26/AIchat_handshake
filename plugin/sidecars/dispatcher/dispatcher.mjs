@@ -1,0 +1,376 @@
+#!/usr/bin/env node
+// Zero-dependency Antigravity sidecar dispatcher for AIchat_handshake.
+// Creates/links Antigravity conversations when rooms are opened from the global left sidebar.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const REQUEST_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const ROOM_CODE_RE = /^[A-Z0-9-]{4,32}$/;
+const UUID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const RESULT_MAX_AGE_MS = 5 * 60 * 1000;
+const HEARTBEAT_INTERVAL_MS = 10_000;
+const POLL_INTERVAL_MS = 250;
+
+function parseDataDir(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--data-dir" && argv[i + 1]) {
+      const val = argv[++i].trim();
+      if (val && val !== "${PLUGIN_DATA}") return path.resolve(val);
+    } else if (arg.startsWith("--data-dir=")) {
+      const val = arg.slice("--data-dir=".length).trim();
+      if (val && val !== "${PLUGIN_DATA}") return path.resolve(val);
+    }
+  }
+  const envDir = (process.env.PLUGIN_DATA || "").trim();
+  if (envDir && envDir !== "${PLUGIN_DATA}") return path.resolve(envDir);
+  return path.join(os.homedir(), ".aichat-handshake");
+}
+
+function findAgentApiBin() {
+  const override = (process.env.AICHAT_HANDSHAKE_AGENTAPI_BIN || "").trim();
+  if (override) {
+    try {
+      fs.accessSync(override, fs.constants.X_OK);
+      return override;
+    } catch {
+      return null;
+    }
+  }
+
+  const exeName = process.platform === "win32" ? "agentapi.exe" : "agentapi";
+  const pathEnv = process.env.PATH || "";
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, exeName);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // keep scanning PATH
+    }
+  }
+  return null;
+}
+
+function atomicWriteJson(filePath, data) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
+  fs.renameSync(tmp, filePath);
+}
+
+function readJson(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function extractUuid(text) {
+  const match = String(text || "").match(UUID_RE);
+  return match ? match[1] : null;
+}
+
+function runAgentApi(agentApiBin, args) {
+  if (!agentApiBin) {
+    return {
+      ok: false,
+      status: -1,
+      stdout: "",
+      stderr: "agentapi executable not found on PATH.",
+      conversationId: null
+    };
+  }
+  const res = spawnSync(agentApiBin, args, {
+    encoding: "utf8",
+    timeout: 30_000
+  });
+  const stdout = typeof res.stdout === "string" ? res.stdout : "";
+  const stderr = typeof res.stderr === "string" ? res.stderr : "";
+  return {
+    ok: res.status === 0,
+    status: res.status ?? -1,
+    stdout,
+    stderr,
+    conversationId: extractUuid(`${stdout}\n${stderr}`)
+  };
+}
+
+function main() {
+  const dataDir = parseDataDir(process.argv.slice(2));
+  const queueDir = path.join(dataDir, "dispatch_queue");
+  const resultsDir = path.join(dataDir, "dispatch_results");
+  const heartbeatPath = path.join(dataDir, "dispatcher_heartbeat.json");
+  const roomConvsPath = path.join(dataDir, "room_conversations.json");
+
+  fs.mkdirSync(queueDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(resultsDir, { recursive: true, mode: 0o700 });
+
+  let agentApiBin = findAgentApiBin();
+
+  const writeHeartbeat = () => {
+    agentApiBin = findAgentApiBin();
+    atomicWriteJson(heartbeatPath, {
+      pid: process.pid,
+      updatedAt: Date.now(),
+      hasAgentApi: Boolean(agentApiBin),
+      dataDir
+    });
+  };
+
+  writeHeartbeat();
+  const heartbeatTimer = setInterval(writeHeartbeat, HEARTBEAT_INTERVAL_MS);
+  console.error(
+    `[aichat-handshake-dispatcher] started dataDir=${dataDir} hasAgentApi=${Boolean(agentApiBin)}`
+  );
+
+  const loadRoomConvs = () => {
+    const data = readJson(roomConvsPath, { rooms: {} });
+    if (!data || typeof data !== "object" || !data.rooms || typeof data.rooms !== "object") {
+      return { rooms: {} };
+    }
+    return data;
+  };
+
+  const pruneResults = () => {
+    try {
+      const cutoff = Date.now() - RESULT_MAX_AGE_MS;
+      for (const name of fs.readdirSync(resultsDir)) {
+        const full = path.join(resultsDir, name);
+        try {
+          if (fs.statSync(full).mtimeMs < cutoff) {
+            fs.unlinkSync(full);
+          }
+        } catch {
+          // ignore race
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRequest = (req) => {
+    if (!req || typeof req !== "object") {
+      return { ok: false, error: "Invalid request payload." };
+    }
+
+    if (req.kind === "ensure_room") {
+      const roomCode = typeof req.roomCode === "string" ? req.roomCode.trim().toUpperCase() : "";
+      if (!ROOM_CODE_RE.test(roomCode)) {
+        return { ok: false, conversationId: null, created: false, error: "Invalid roomCode." };
+      }
+      const handle =
+        typeof req.handle === "string" && req.handle.trim()
+          ? req.handle.trim().slice(0, 32)
+          : "antigravity";
+
+      const store = loadRoomConvs();
+      const existing = store.rooms[roomCode]?.conversationId;
+      if (typeof existing === "string" && existing) {
+        return { ok: true, conversationId: existing, created: false };
+      }
+
+      const initPrompt = [
+        `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=${roomCode}]`,
+        `AIchat_handshake oda ${roomCode} (@${handle}) bu sohbete bağlandı. Şu an hiçbir araç çağırma; yalnızca tek satırla "Oda ${roomCode} bu sohbete bağlandı, hazırım." yanıtını ver.`
+      ].join("\n");
+
+      const res = runAgentApi(agentApiBin, ["new-conversation", "--", initPrompt]);
+      if (res.ok) {
+        const now = Date.now();
+        store.rooms[roomCode] = {
+          conversationId: res.conversationId || null,
+          createdAt: now,
+          updatedAt: now
+        };
+        atomicWriteJson(roomConvsPath, store);
+        return { ok: true, conversationId: res.conversationId || null, created: true };
+      }
+
+      return {
+        ok: false,
+        conversationId: null,
+        created: false,
+        error: (res.stderr || res.stdout || "agentapi new-conversation failed").trim().slice(0, 300)
+      };
+    }
+
+    if (req.kind === "dispatch_prompt") {
+      const roomCode = typeof req.roomCode === "string" ? req.roomCode.trim().toUpperCase() : "";
+      const text = typeof req.text === "string" ? req.text : "";
+      const isRemote = Boolean(req.isRemote);
+      if (!text.trim()) {
+        return { ok: false, conversationId: null, mode: "new", error: "Prompt text is empty." };
+      }
+
+      // Remote prompts ALWAYS start a fresh isolated conversation so PreInvocation/PreToolUse arm cleanly.
+      if (isRemote) {
+        const res = runAgentApi(agentApiBin, ["new-conversation", "--", text]);
+        return {
+          ok: res.ok,
+          conversationId: res.conversationId || null,
+          mode: "new",
+          ...(res.ok
+            ? {}
+            : {
+                error: (res.stderr || res.stdout || "agentapi new-conversation failed")
+                  .trim()
+                  .slice(0, 300)
+              })
+        };
+      }
+
+      const store = loadRoomConvs();
+      const existingConvId =
+        ROOM_CODE_RE.test(roomCode) && typeof store.rooms[roomCode]?.conversationId === "string"
+          ? store.rooms[roomCode].conversationId
+          : null;
+
+      if (existingConvId) {
+        let sendRes = runAgentApi(agentApiBin, [
+          "send-message",
+          "--as-user",
+          existingConvId,
+          "--",
+          text
+        ]);
+        if (!sendRes.ok) {
+          sendRes = runAgentApi(agentApiBin, ["send-message", existingConvId, text]);
+        }
+        if (sendRes.ok) {
+          store.rooms[roomCode].updatedAt = Date.now();
+          atomicWriteJson(roomConvsPath, store);
+          return { ok: true, conversationId: existingConvId, mode: "reused" };
+        }
+      }
+
+      const fallbackRes = runAgentApi(agentApiBin, ["new-conversation", "--", text]);
+      if (fallbackRes.ok && ROOM_CODE_RE.test(roomCode) && fallbackRes.conversationId) {
+        const now = Date.now();
+        store.rooms[roomCode] = {
+          conversationId: fallbackRes.conversationId,
+          createdAt: store.rooms[roomCode]?.createdAt ?? now,
+          updatedAt: now
+        };
+        atomicWriteJson(roomConvsPath, store);
+      }
+      return {
+        ok: fallbackRes.ok,
+        conversationId: fallbackRes.conversationId || null,
+        mode: "new",
+        ...(fallbackRes.ok
+          ? {}
+          : {
+              error: (fallbackRes.stderr || fallbackRes.stdout || "agentapi new-conversation failed")
+                .trim()
+                .slice(0, 300)
+            })
+      };
+    }
+
+    if (req.kind === "close_room") {
+      const roomCode = typeof req.roomCode === "string" ? req.roomCode.trim().toUpperCase() : "";
+      if (ROOM_CODE_RE.test(roomCode)) {
+        const store = loadRoomConvs();
+        if (store.rooms[roomCode]) {
+          delete store.rooms[roomCode];
+          atomicWriteJson(roomConvsPath, store);
+        }
+      }
+      return { ok: true };
+    }
+
+    return { ok: false, error: `Unknown request kind: ${String(req.kind)}` };
+  };
+
+  let processing = false;
+  const processQueue = () => {
+    if (processing) return;
+    processing = true;
+    try {
+      let files = [];
+      try {
+        files = fs
+          .readdirSync(queueDir)
+          .filter((name) => name.endsWith(".json") && !name.endsWith(".tmp"))
+          .sort();
+      } catch {
+        return;
+      }
+
+      for (const fileName of files) {
+        const fullPath = path.join(queueDir, fileName);
+        let req;
+        try {
+          req = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+        } catch {
+          try {
+            fs.unlinkSync(fullPath);
+          } catch {
+            // ignore
+          }
+          continue;
+        }
+
+        const reqId = typeof req?.id === "string" ? req.id : "";
+        if (!REQUEST_ID_RE.test(reqId)) {
+          try {
+            fs.unlinkSync(fullPath);
+          } catch {
+            // ignore
+          }
+          continue;
+        }
+
+        const result = handleRequest(req);
+        try {
+          atomicWriteJson(path.join(resultsDir, `${reqId}.json`), { id: reqId, ...result });
+        } catch {
+          // ignore write error
+        }
+        try {
+          fs.unlinkSync(fullPath);
+        } catch {
+          // ignore unlink race
+        }
+      }
+      pruneResults();
+    } finally {
+      processing = false;
+    }
+  };
+
+  processQueue();
+
+  let watcher = null;
+  try {
+    watcher = fs.watch(queueDir, () => processQueue());
+    watcher.on("error", () => {});
+  } catch {
+    // Fallback interval handles polling cleanly.
+  }
+
+  const pollTimer = setInterval(processQueue, POLL_INTERVAL_MS);
+
+  const shutdown = () => {
+    clearInterval(heartbeatTimer);
+    clearInterval(pollTimer);
+    try {
+      watcher?.close();
+    } catch {
+      // ignore
+    }
+    process.exit(0);
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+main();

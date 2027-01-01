@@ -526,8 +526,8 @@ async function runVerify() {
 
     const ok =
       Boolean(init?.result?.serverInfo?.name === "aichat-handshake") &&
-      tools.length >= 18 &&
-      prompts.length >= 5 &&
+      tools.length >= 20 &&
+      prompts.length >= 6 &&
       uiContent?.mimeType === "text/html;profile=mcp-app" &&
       uiBytes > 1000 &&
       stderr.trim() === "";

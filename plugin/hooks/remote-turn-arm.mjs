@@ -79,7 +79,12 @@ async function main() {
     const pendingPath = path.join(dataDir, "pending_remote_prompts.json");
     const pendingData = readJson(pendingPath, { prompts: {} });
     const record = pendingData?.prompts?.[messageId];
-    if (!record || (record.status !== "pending" && record.status !== "in_progress")) {
+    if (
+      !record ||
+      (record.status !== "pending" &&
+        record.status !== "dispatched" &&
+        record.status !== "in_progress")
+    ) {
       emit({});
       return;
     }

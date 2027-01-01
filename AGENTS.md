@@ -4,7 +4,7 @@ When a user points you to this repository and asks to install the skill:
 
 1. Read and follow [AGENT_INSTALL.md](./AGENT_INSTALL.md).
 2. Run `node scripts/install.mjs --json` (auto-detects Antigravity Desktop, Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, Cursor, and Windsurf; builds automatically if `plugin/dist/` is missing).
-3. Run `node scripts/install.mjs --verify --json` and confirm `"ok": true`, `"totalTools": 18`, and `"totalPrompts": 5`.
+3. Run `node scripts/install.mjs --verify --json` and confirm `"ok": true`, `"totalTools": 20`, and `"totalPrompts": 6`.
 4. Inform the user to restart their desktop client if needed and how to start a relay (`npm run relay`, `npm run relay:share`, or `cd packages/relay && npx wrangler deploy`).
 
 Never weaken security defaults:

@@ -3,13 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { ROOM_CODE_REGEX } from "@aichat-handshake/protocol";
+import {
+  ROOM_CODE_REGEX,
+  formatLocalPromptEnvelope,
+  formatRemotePromptEnvelope
+} from "@aichat-handshake/protocol";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   RESOURCE_MIME_TYPE,
   registerAppResource,
   registerAppTool
 } from "@modelcontextprotocol/ext-apps/server";
+import {
+  isDispatcherAvailable,
+  requestDispatchPrompt,
+  requestEnsureRoomConversation
+} from "./dispatch-bridge.js";
 import type { RelayClient } from "./relay-client.js";
 
 export const UI_RESOURCE_URI = "ui://aichat-handshake/room.html";
@@ -375,7 +384,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
   );
 
   // ---------------------------------------------------------------------------
-  // App-only MCP tools (9) — hidden from LLM, ZERO LLM token cost
+  // App-only MCP tools (11) — hidden from LLM, ZERO LLM token cost
   // ---------------------------------------------------------------------------
 
   registerAppTool(
@@ -556,8 +565,106 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
     }
   );
 
+  registerAppTool(
+    server,
+    "app_ensure_room_conversation",
+    {
+      title: "App Ensure Room Conversation",
+      description: "UI-only: ensure an active Antigravity conversation is linked to the room when opened from the global sidebar.",
+      inputSchema: {},
+      _meta: { ui: { visibility: ["app"] } }
+    },
+    async () => {
+      const snap = client.getSnapshot();
+      if (!snap.roomCode || !snap.assignedHandle) {
+        return textResult("no active room", {
+          ok: false,
+          conversationId: null,
+          created: false,
+          error: "No active room."
+        });
+      }
+      if (client.clientType !== "antigravity" || !isDispatcherAvailable(client.store.dataDir)) {
+        return textResult("dispatcher unavailable", {
+          ok: false,
+          conversationId: null,
+          created: false,
+          error: "Antigravity sidecar dispatcher is not running."
+        });
+      }
+      try {
+        const res = await requestEnsureRoomConversation(
+          client.store.dataDir,
+          snap.roomCode,
+          snap.assignedHandle
+        );
+        return textResult(res.ok ? "ok" : (res.error ?? "failed"), res as unknown as Record<string, unknown>);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  registerAppTool(
+    server,
+    "app_dispatch_prompt",
+    {
+      title: "App Dispatch Prompt",
+      description: "UI-only: dispatch a room prompt through the Antigravity sidecar when no owning conversation is attached.",
+      inputSchema: {
+        messageId: z.string().min(1),
+        isRemote: z.boolean()
+      },
+      _meta: { ui: { visibility: ["app"] } }
+    },
+    async (args) => {
+      const snap = client.getSnapshot();
+      if (!snap.roomCode || !snap.participantId) {
+        return errorResult(new Error("No active room."));
+      }
+      if (client.clientType !== "antigravity" || !isDispatcherAvailable(client.store.dataDir)) {
+        return textResult("dispatcher unavailable", {
+          ok: false,
+          conversationId: null,
+          mode: "new",
+          error: "Antigravity sidecar dispatcher is not running."
+        });
+      }
+      const msg = client.getMessageById(args.messageId);
+      if (!msg || msg.type !== "prompt" || msg.targetId !== snap.participantId) {
+        return errorResult(new Error(`Prompt "${args.messageId}" is not targeting this participant.`));
+      }
+      const expectedOrigin = args.isRemote ? "remote" : "local_self";
+      if (msg.origin !== expectedOrigin) {
+        return errorResult(new Error(`Prompt origin mismatch for "${args.messageId}".`));
+      }
+      const envelopeText = args.isRemote
+        ? formatRemotePromptEnvelope({
+            messageId: msg.messageId,
+            senderHandle: msg.senderHandle,
+            text: msg.text ?? ""
+          })
+        : formatLocalPromptEnvelope({
+            messageId: msg.messageId,
+            text: msg.text ?? ""
+          });
+      try {
+        const res = await requestDispatchPrompt(client.store.dataDir, {
+          roomCode: snap.roomCode,
+          messageId: msg.messageId,
+          isRemote: args.isRemote,
+          senderHandle: msg.senderHandle,
+          text: envelopeText
+        });
+        return textResult(res.ok ? "dispatched" : (res.error ?? "failed"), res as unknown as Record<string, unknown>);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
   // ---------------------------------------------------------------------------
-  // Native MCP Prompts (5 slash commands discoverable in MCP clients)
+  // Native MCP Prompts (6 slash commands discoverable in MCP clients)
   // ---------------------------------------------------------------------------
 
   server.registerPrompt(
@@ -678,6 +785,25 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
           content: {
             type: "text",
             text: "Call handshake_leave_room({ closeRoom: true }) and confirm the room is closed."
+          }
+        }
+      ]
+    })
+  );
+
+  server.registerPrompt(
+    "open-panel",
+    {
+      title: "AIchat_handshake: Canlı Paneli Aç / Open Live Panel",
+      description: "Open the AIchat_handshake Live Panel in one click (no password needed in chat — create or join rooms directly inside the panel)."
+    },
+    async () => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: "Immediately call handshake_open_panel({}) to open the AIchat_handshake Live Panel."
           }
         }
       ]

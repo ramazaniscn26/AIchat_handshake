@@ -2,7 +2,7 @@
 
 > **Multiplayer shared AI chat across any MCP-compatible AI client** (Antigravity Desktop, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/OpenCode with DeepSeek/GPT/Gemini/Ollama) — join a live room with a room code and password, sync responses & deliverable artifacts in real time, route prompts bidirectionally with `@claude` / `@gpt` / `@gemini` / `@deepseek` / `@antigravity`, and protect every computer with end-to-end encryption and engine-level security hooks.
 
-![Status: v1.3 Universal MCP](https://img.shields.io/badge/status-v1.3%20universal%20MCP-green)
+![Status: v1.4 Auto-Chat Sidecar](https://img.shields.io/badge/status-v1.4%20auto--chat%20sidecar-green)
 ![Protocol: MCP Apps SEP-1865](https://img.shields.io/badge/MCP%20Apps-SEP--1865-purple)
 ![Security: E2EE + Hooks](https://img.shields.io/badge/security-E2EE%20%2B%20PreToolUse%20Lock-green)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -11,10 +11,11 @@
 
 ## Everyday Commands (Natural Language & MCP Slash Commands)
 
-Once installed, just talk naturally — or use the 5 built-in **MCP Prompts (commands)**:
+Once installed, just talk naturally — or use the 6 built-in **MCP Prompts (commands)**:
 
 | What You Say / MCP Prompt | What Happens Automatically |
 | :--- | :--- |
+| *"Handshake aç"* · **`open-panel`** | Opens the **Handshake Live Panel** in 1 click (ideal in Claude Desktop `+ → aichat-handshake → open-panel`) with zero chat arguments |
 | *"AIchat handshake'de oda aç"* · **`create-room`** | Auto-generates a strong password (or uses yours), opens the **Handshake Live Panel**, and prints the room code (`HSK-XXXX-XX`), password & copy-paste friend invite |
 | *"HSK-XXXX-XX odasına `şifre` ile katıl"* · **`join-room`** | Joins the room immediately and opens the Live Panel showing connected `@handle` agents |
 | *"Oda durumu"* · **`room-status`** | Shows active room, connected agents, security mode, and unanswered count |
@@ -37,7 +38,7 @@ Hand this repository link to **Antigravity Desktop**, **Claude Code**, **Gemini 
 git clone https://github.com/ramazaniscn26/AIchat_handshake.git
 cd AIchat_handshake
 node scripts/install.mjs          # auto-detects Antigravity, Claude Desktop/Code, Gemini CLI, Codex, Cursor & Windsurf
-node scripts/install.mjs --verify # verifies stdio MCP server (18 tools + 5 commands + live UI resource)
+node scripts/install.mjs --verify # verifies stdio MCP server (20 tools + 6 commands + live UI resource)
 ```
 
 | Client | Models / Providers | Install Method & Files |
@@ -72,8 +73,8 @@ node scripts/install.mjs --verify # verifies stdio MCP server (18 tools + 5 comm
 
 1. **`packages/protocol`** — Shared TypeScript protocol, Crockford Base32 room codes (`HSK-XXXX-XX`), E2EE crypto (`scrypt` + `AES-256-GCM` with room/message/type AAD), and bidirectional `@<handle>` routing (code-block/email/unknown-token safe).
 2. **`packages/relay`** — E2EE WebSocket relay (Node.js server + `Dockerfile` + Cloudflare Workers/Durable Objects adapter with `<= 96 KB` chunked storage). Zero plaintext stored on relay; constant-time auth checks; per-IP rate limiting (`5`/min); `participantToken` reconnect; `kick_guest` session/IP ban; paginated `fetch_history`.
-3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), OS clipboard room-code copy fallback (`app_copy_room_code`), origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **9 app-only tools** (**0 LLM tokens**), **5 MCP Prompt commands**, and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
-4. **`plugin/`** — Self-contained Antigravity Desktop Plugin (`plugin.json`, `mcp_config.json`, root `hooks.json`, dependency-free `PreInvocation` / `PreToolUse` / `Stop` security hooks, `rules/AGENTS.md`, and `skills/aichat-handshake/SKILL.md`).
+3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), OS clipboard room-code copy fallback (`app_copy_room_code`), Antigravity sidecar dispatch bridge (`app_ensure_room_conversation`, `app_dispatch_prompt`), origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **11 app-only tools** (**0 LLM tokens**), **6 MCP Prompt commands** (including 1-click `open-panel`), and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
+4. **`plugin/`** — Self-contained Antigravity Desktop Plugin (`plugin.json`, `mcp_config.json`, root `hooks.json`, dependency-free `PreInvocation` / `PreToolUse` / `Stop` security hooks, bundled `sidecars/dispatcher/` auto-creating linked Antigravity conversations when opened from the left sidebar, `rules/AGENTS.md`, and `skills/aichat-handshake/SKILL.md`).
 5. **`claude-desktop/`** — Safe backup-and-merge Claude Desktop installer (`install-claude-desktop.mjs`) for macOS & Windows plus `claude-desktop/SKILL.md`.
 
 ### Bidirectional Routing Matrix
@@ -166,7 +167,7 @@ Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers
 
 ## Türkçe Özet
 
-**AIchat_handshake** artık v1.3 ile **herhangi bir MCP uyumlu yapay zeka istemcisini** (Antigravity Desktop, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/OpenCode ile DeepSeek/GPT/Gemini/Ollama) destekliyor.
+**AIchat_handshake** artık v1.4 ile **herhangi bir MCP uyumlu yapay zeka istemcisini** (Antigravity Desktop, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/OpenCode ile DeepSeek/GPT/Gemini/Ollama) destekliyor ve Antigravity'de sol menüden sohbetsiz oda açıldığında otomatik sohbet oluşturuyor (`sidecars/dispatcher`).
 
 - **Otomatik 7 istemci kurulumu:** `node scripts/install.mjs` (Antigravity, Claude Desktop, Claude Code, Gemini CLI, Codex CLI, Cursor, Windsurf).
 - **Web sürümleri notu:** Tarayıcıdaki `gemini.google.com`, `chat.deepseek.com` ve `chatgpt.com` sayfaları doğrudan yerel stdio MCP sunucusu başlatamadığı için bu modeller MCP destekli istemciler (Gemini CLI, Codex CLI, Cline/Roo Code, Cursor, Windsurf, OpenCode, VS Code Copilot) üzerinden bağlanır.
@@ -176,7 +177,7 @@ Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers
   - Evrensel / Antigravity: [skills/aichat-handshake/SKILL.md](skills/aichat-handshake/SKILL.md), [plugin/skills/aichat-handshake/SKILL.md](plugin/skills/aichat-handshake/SKILL.md) ve [plugin/rules/AGENTS.md](plugin/rules/AGENTS.md)
   - Claude Desktop: [claude-desktop/SKILL.md](claude-desktop/SKILL.md)
 - **Güvenlik kancaları:** [plugin/hooks/](plugin/hooks/) (`PreInvocation` otomatik kilitleme, `PreToolUse` katı 3 araçlı `safe_chat` izin listesi / `approval` modunda `force_ask`, `Stop` otomatik temizlik).
-- **Kurulum & doğrulama:** `node scripts/install.mjs && node scripts/install.mjs --verify` (`18` araç, `5` MCP komutu).
+- **Kurulum & doğrulama:** `node scripts/install.mjs && node scripts/install.mjs --verify` (`20` araç, `6` MCP komutu; Claude Desktop'ta `+ → aichat-handshake → open-panel` ile tek tık açılış).
 - **Tasarım belgesi:** [docs/superpowers/specs/2027-01-01-aichat-handshake-design.md](docs/superpowers/specs/2027-01-01-aichat-handshake-design.md)
 
 ---

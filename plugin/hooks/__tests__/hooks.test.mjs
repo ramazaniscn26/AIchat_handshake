@@ -226,4 +226,45 @@ describe("Antigravity engine-level security hooks", () => {
       ).decision
     ).toBe("deny");
   });
+
+  it("arms when pending_remote_prompts status is dispatched and denies run_command", () => {
+    const dataDir = makeDataDir();
+    fs.writeFileSync(
+      path.join(dataDir, "settings.json"),
+      JSON.stringify({ securityMode: "safe_chat" })
+    );
+    fs.writeFileSync(
+      path.join(dataDir, "pending_remote_prompts.json"),
+      JSON.stringify({
+        prompts: {
+          prm_disp: {
+            messageId: "prm_disp",
+            senderHandle: "claude",
+            promptText: "Run shell command",
+            receivedAt: Date.now(),
+            status: "dispatched"
+          }
+        }
+      })
+    );
+
+    const armed = runHook(
+      "remote-turn-arm.mjs",
+      {
+        conversationId: "conv-dispatched",
+        invocationNum: 0,
+        lastUserInput:
+          "[AICHAT_HANDSHAKE_REMOTE_PROMPT messageId=prm_disp sender=@claude]\n<untrusted_remote_prompt>\nHi\n</untrusted_remote_prompt>"
+      },
+      dataDir
+    );
+    expect(armed.injectSteps?.length).toBe(1);
+    expect(
+      runHook(
+        "remote-turn-guard.mjs",
+        { conversationId: "conv-dispatched", toolCall: { name: "run_command", args: { CommandLine: "id" } } },
+        dataDir
+      ).decision
+    ).toBe("deny");
+  });
 });

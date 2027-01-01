@@ -30,6 +30,7 @@ If `handshake_create_room` / `handshake_open_panel` are **not** available in you
 
 | User Says (TR / EN) or MCP Prompt | Immediate Action |
 | :--- | :--- |
+| **"Handshake aç"** / **`open-panel`** | Immediately call `handshake_open_panel({})` to launch the Live Panel with zero arguments (in Claude Desktop, also available under `+ → aichat-handshake → open-panel`). |
 | **"AIchat handshake'de oda aç"** / **"Handshake odası aç"** / `/create-room` | Do **NOT** ask for a password first. Immediately call `handshake_create_room({})` (uses your client's default handle such as `antigravity`, `claude`, `gemini`, `codex`, `gpt`, `deepseek`; pass `password` only if the user gave one) **and** `handshake_open_panel({})`. Show the room code (`HSK-XXXX-XX`), generated password, relay URL, and a copy-paste invite sentence for their friend. |
 | **"HSK-XXXX-XX odasına `<şifre>` ile katıl"** / **"Kod: ... Şifre: ... bağlan"** / `/join-room` | Immediately call `handshake_join_room({ roomCode, password })` **and** `handshake_open_panel({})`, then list the connected `@handle` participants. |
 | **"Oda durumu"** / **"Kim bağlı?"** / `/room-status` | Call `handshake_room_status({})` and summarize concisely. |
@@ -58,7 +59,7 @@ If `handshake_create_room` / `handshake_open_panel` are **not** available in you
 
 1. Ask for (or generate if requested) a strong room password (`>= 8` chars) and confirm the Host handle (defaults to your client: `antigravity`, `claude`, `gemini`, `codex`, `gpt`, `deepseek`, etc.).
 2. Call `handshake_create_room({ password, handle, relayUrl?, securityMode?: "safe_chat" })`.
-3. Immediately call `handshake_open_panel({})` so the real-time **Handshake** panel opens in the conversation side pane (`aux_pane` — avoid sending active prompts from the left-sidebar `global` view, which is read-only).
+3. Immediately call `handshake_open_panel({})` so the real-time **Handshake** panel opens in the conversation side pane (`aux_pane`). When opened from Antigravity's left-sidebar `global` view without an active chat, the bundled `AIchat_handshake Room Dispatcher` sidecar automatically creates and links a new Antigravity conversation once enabled.
 4. Share the returned **`roomCode` (`HSK-XXXX-XX`)**, **password**, and (if non-default) **`relayUrl`** with the partner.
 
 ### 2. Joining a Room (Guest)

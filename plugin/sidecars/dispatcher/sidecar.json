@@ -1,0 +1,14 @@
+{
+  "display_name": "AIchat_handshake Room Dispatcher",
+  "description": "Automatically creates and links a new Antigravity conversation when AIchat_handshake is opened from the left sidebar without an active chat.",
+  "command": "node",
+  "args": ["dispatcher.mjs", "--data-dir", "${PLUGIN_DATA}"],
+  "restart_policy": "always",
+  "agent_permissions": {
+    "access_grants": [
+      "mcp(aichat-handshake_handshake/handshake_publish_reply)",
+      "mcp(aichat-handshake_handshake/handshake_begin_remote_turn)",
+      "mcp(aichat-handshake_handshake/handshake_room_status)"
+    ]
+  }
+}

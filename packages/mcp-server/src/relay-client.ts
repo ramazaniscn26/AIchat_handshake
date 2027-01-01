@@ -31,6 +31,11 @@ import {
   type StatusKind,
   type StatusPayload
 } from "@aichat-handshake/protocol";
+import {
+  clearRoomConversation,
+  getLinkedConversationId,
+  isDispatcherAvailable
+} from "./dispatch-bridge.js";
 import { StateStore } from "./state-store.js";
 
 export interface ArtifactInput {
@@ -69,6 +74,8 @@ export interface RoomSnapshot {
   pendingCount: number;
   cursor: number;
   lastError: string | null;
+  sidecarDispatchAvailable: boolean;
+  linkedConversationId: string | null;
 }
 
 interface PendingRequest {
@@ -194,8 +201,18 @@ export class RelayClient {
       settings: this.store.getSettings(),
       pendingCount: this.store.countPendingPrompts(),
       cursor: this.eventCursor,
-      lastError: this.lastError
+      lastError: this.lastError,
+      sidecarDispatchAvailable:
+        this.clientType === "antigravity" && isDispatcherAvailable(this.store.dataDir),
+      linkedConversationId:
+        this.clientType === "antigravity"
+          ? getLinkedConversationId(this.store.dataDir, this.session?.roomCode ?? null)
+          : null
     };
+  }
+
+  getMessageById(messageId: string): LocalMessageRecord | undefined {
+    return this.messageById.get(messageId);
   }
 
   async createRoom(params: {
@@ -774,6 +791,7 @@ export class RelayClient {
 
     this.resolveAllReplyWaiters({ status: "room_closed" });
     await this.teardownSocket(true);
+    clearRoomConversation(this.store.dataDir, session.roomCode);
     this.session = null;
     this.participants = [];
     this.store.clearRoomState();

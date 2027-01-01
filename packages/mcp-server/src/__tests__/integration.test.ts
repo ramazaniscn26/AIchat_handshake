@@ -1,8 +1,16 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startRelayServer, type RunningRelayServer } from "@aichat-handshake/relay/dist/node-server.js";
+import {
+  clearRoomConversation,
+  getLinkedConversationId,
+  isDispatcherAvailable,
+  requestDispatchPrompt,
+  requestEnsureRoomConversation
+} from "../dispatch-bridge.js";
 import { RelayClient, defaultHandleForClient } from "../relay-client.js";
 import { StateStore } from "../state-store.js";
 
@@ -14,9 +22,25 @@ describe("mcp-server RelayClient integration", () => {
   let relay: RunningRelayServer | null = null;
   let host: RelayClient | null = null;
   let guest: RelayClient | null = null;
+  let dispatcherProc: ChildProcess | null = null;
   const tempDirs: string[] = [];
 
   afterEach(async () => {
+    if (dispatcherProc) {
+      dispatcherProc.kill("SIGTERM");
+      await new Promise<void>((resolve) => {
+        if (dispatcherProc!.exitCode !== null || dispatcherProc!.killed) {
+          resolve();
+          return;
+        }
+        const t = setTimeout(resolve, 1000);
+        dispatcherProc!.once("exit", () => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+      dispatcherProc = null;
+    }
     await Promise.all([host?.dispose(), guest?.dispose()]);
     host = null;
     guest = null;
@@ -242,5 +266,101 @@ describe("mcp-server RelayClient integration", () => {
       const store = new StateStore(dir, clientType);
       expect(store.getSettings().autoRunSafe).toBe(false);
     }
+  });
+
+  it("auto-creates, reuses local room conversations, and isolates remote turns via dispatcher sidecar", async () => {
+    const dataDir = makeTempDir("hsk-dispatch-");
+    tempDirs.push(dataDir);
+    const logPath = path.join(dataDir, "mock-agentapi.log");
+    const mockBin = path.join(dataDir, "mock-agentapi.mjs");
+    fs.writeFileSync(
+      mockBin,
+      `#!/usr/bin/env node
+import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(args) + "\\n");
+if (args[0] === "new-conversation") {
+  const n = fs.readFileSync(${JSON.stringify(logPath)}, "utf8").trim().split("\\n").length;
+  console.log("Created conversation 11111111-2222-3333-4444-55555555550" + n);
+  process.exit(0);
+}
+if (args[0] === "send-message") {
+  console.log("Sent");
+  process.exit(0);
+}
+process.exit(1);
+`,
+      { mode: 0o755 }
+    );
+
+    const dispatcherScript = path.resolve(
+      import.meta.dirname,
+      "../../../../plugin/sidecars/dispatcher/dispatcher.mjs"
+    );
+    dispatcherProc = spawn(process.execPath, [dispatcherScript, "--data-dir", dataDir], {
+      env: { ...process.env, AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    const deadline = Date.now() + 5000;
+    while (!isDispatcherAvailable(dataDir) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(isDispatcherAvailable(dataDir)).toBe(true);
+
+    // 1. Ensure room conversation creates once and persists UUID.
+    const ensured1 = await requestEnsureRoomConversation(dataDir, "HSK-TEST-1A", "antigravity");
+    expect(ensured1.ok).toBe(true);
+    expect(ensured1.created).toBe(true);
+    expect(ensured1.conversationId).toBe("11111111-2222-3333-4444-555555555501");
+    expect(getLinkedConversationId(dataDir, "HSK-TEST-1A")).toBe(ensured1.conversationId);
+
+    // 2. Second ensure returns existing UUID without spawning duplicate conversation.
+    const ensured2 = await requestEnsureRoomConversation(dataDir, "HSK-TEST-1A", "antigravity");
+    expect(ensured2.ok).toBe(true);
+    expect(ensured2.created).toBe(false);
+    expect(ensured2.conversationId).toBe(ensured1.conversationId);
+
+    // 3. Local prompt reuses linked conversation via send-message --as-user.
+    const localRes = await requestDispatchPrompt(dataDir, {
+      roomCode: "HSK-TEST-1A",
+      messageId: "prm_loc1",
+      isRemote: false,
+      senderHandle: "antigravity",
+      text: "[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_loc1]\nhi"
+    });
+    expect(localRes.ok).toBe(true);
+    expect(localRes.mode).toBe("reused");
+    expect(localRes.conversationId).toBe(ensured1.conversationId);
+
+    // 4. Remote prompt ALWAYS starts a fresh isolated conversation.
+    const remoteRes = await requestDispatchPrompt(dataDir, {
+      roomCode: "HSK-TEST-1A",
+      messageId: "prm_rem1",
+      isRemote: true,
+      senderHandle: "claude",
+      text: "[AICHAT_HANDSHAKE_REMOTE_PROMPT messageId=prm_rem1 sender=@claude]\nhi"
+    });
+    expect(remoteRes.ok).toBe(true);
+    expect(remoteRes.mode).toBe("new");
+    expect(remoteRes.conversationId).not.toBe(ensured1.conversationId);
+
+    const calls = fs
+      .readFileSync(logPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    expect(calls.length).toBe(3);
+    expect(calls[0][0]).toBe("new-conversation");
+    expect(calls[1].slice(0, 3)).toEqual([
+      "send-message",
+      "--as-user",
+      "11111111-2222-3333-4444-555555555501"
+    ]);
+    expect(calls[2][0]).toBe("new-conversation");
+
+    // 5. clearRoomConversation removes room link cleanly.
+    clearRoomConversation(dataDir, "HSK-TEST-1A");
+    expect(getLinkedConversationId(dataDir, "HSK-TEST-1A")).toBeNull();
   });
 });
