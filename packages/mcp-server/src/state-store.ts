@@ -25,6 +25,21 @@ export interface ActiveRemoteTurnFile {
   turns: Record<string, ActiveRemoteTurnRecord>;
 }
 
+export interface PersistedSessionRecord {
+  relayUrl: string;
+  roomCode: string;
+  roomAuthHash: string;
+  encKeyB64: string;
+  participantToken: string;
+  hostControlToken?: string;
+  participantId: string;
+  assignedHandle: string;
+  displayName: string;
+  role: "host" | "guest";
+  hostParticipantId: string;
+  savedAt: number;
+}
+
 function atomicWriteJson(filePath: string, data: unknown): void {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
@@ -48,6 +63,7 @@ export class StateStore {
   readonly settingsPath: string;
   readonly pendingPromptsPath: string;
   readonly activeTurnsPath: string;
+  readonly activeSessionPath: string;
   private readonly defaultSettings: SecuritySettings;
 
   constructor(dataDir: string, clientType: string) {
@@ -56,6 +72,7 @@ export class StateStore {
     this.settingsPath = path.join(this.dataDir, "settings.json");
     this.pendingPromptsPath = path.join(this.dataDir, "pending_remote_prompts.json");
     this.activeTurnsPath = path.join(this.dataDir, "active_remote_turn.json");
+    this.activeSessionPath = path.join(this.dataDir, "active_session.json");
     this.defaultSettings = {
       securityMode: "safe_chat",
       autoRunSafe: true,
@@ -154,5 +171,50 @@ export class StateStore {
 
   clearRoomState(): void {
     atomicWriteJson(this.pendingPromptsPath, { prompts: {} });
+  }
+
+  saveSession(record: PersistedSessionRecord): void {
+    atomicWriteJson(this.activeSessionPath, record);
+  }
+
+  loadSession(): PersistedSessionRecord | null {
+    const loaded = readJsonOrDefault<Partial<PersistedSessionRecord> | null>(
+      this.activeSessionPath,
+      null
+    );
+    if (!loaded || typeof loaded !== "object") return null;
+    if (
+      typeof loaded.relayUrl !== "string" ||
+      typeof loaded.roomCode !== "string" ||
+      typeof loaded.roomAuthHash !== "string" ||
+      typeof loaded.encKeyB64 !== "string" ||
+      typeof loaded.participantToken !== "string" ||
+      typeof loaded.participantId !== "string" ||
+      typeof loaded.assignedHandle !== "string" ||
+      (loaded.role !== "host" && loaded.role !== "guest") ||
+      typeof loaded.hostParticipantId !== "string"
+    ) {
+      return null;
+    }
+    return {
+      relayUrl: loaded.relayUrl,
+      roomCode: loaded.roomCode,
+      roomAuthHash: loaded.roomAuthHash,
+      encKeyB64: loaded.encKeyB64,
+      participantToken: loaded.participantToken,
+      ...(typeof loaded.hostControlToken === "string"
+        ? { hostControlToken: loaded.hostControlToken }
+        : {}),
+      participantId: loaded.participantId,
+      assignedHandle: loaded.assignedHandle,
+      displayName: typeof loaded.displayName === "string" ? loaded.displayName : loaded.assignedHandle,
+      role: loaded.role,
+      hostParticipantId: loaded.hostParticipantId,
+      savedAt: typeof loaded.savedAt === "number" ? loaded.savedAt : Date.now()
+    };
+  }
+
+  clearSession(): void {
+    fs.rmSync(this.activeSessionPath, { force: true });
   }
 }

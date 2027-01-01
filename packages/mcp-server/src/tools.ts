@@ -191,6 +191,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       }
     },
     async (args) => {
+      await client.ensureRestored();
       const snap = client.getSnapshot();
       const summary = snap.roomCode
         ? `Live room ${snap.roomCode} (${snap.connected ? "connected" : "offline"}) as @${snap.assignedHandle} (${snap.role}).`
@@ -346,6 +347,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async () => {
+      await client.ensureRestored();
       const snap = client.getSnapshot();
       const unansweredCount = snap.messages.filter(
         (m) => m.type === "prompt" && m.targetId === snap.participantId && !m.hasReply
@@ -406,6 +408,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       _meta: { ui: { visibility: ["app"] } }
     },
     async () => {
+      await client.ensureRestored();
       const snap = client.getSnapshot();
       return textResult("ok", snap as unknown as Record<string, unknown>);
     }
@@ -442,6 +445,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
     },
     async (args) => {
       try {
+        await client.ensureRestored();
         const res = await client.sendPrompt({
           text: args.text,
           inputSource: "panel",
@@ -584,6 +588,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       _meta: { ui: { visibility: ["app"] } }
     },
     async () => {
+      await client.ensureRestored();
       const snap = client.getSnapshot();
       if (!snap.roomCode || !snap.assignedHandle) {
         return textResult("no active room", {
@@ -627,6 +632,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       _meta: { ui: { visibility: ["app"] } }
     },
     async (args) => {
+      await client.ensureRestored();
       const snap = client.getSnapshot();
       if (!snap.roomCode || !snap.participantId) {
         return errorResult(new Error("No active room."));

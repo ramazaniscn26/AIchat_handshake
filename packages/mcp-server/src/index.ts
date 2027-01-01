@@ -44,13 +44,14 @@ async function main(): Promise<void> {
 
   const server = new McpServer({
     name: "aichat-handshake",
-    version: "1.5.1"
+    version: "1.5.2"
   });
 
   registerHandshakeTools(server, client);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  void client.ensureRestored();
 
   const cleanup = async () => {
     try {

@@ -21,6 +21,7 @@ function makeTempDir(prefix: string): string {
 describe("mcp-server RelayClient integration", () => {
   let relay: RunningRelayServer | null = null;
   let host: RelayClient | null = null;
+  let host2: RelayClient | null = null;
   let guest: RelayClient | null = null;
   let dispatcherProc: ChildProcess | null = null;
   const tempDirs: string[] = [];
@@ -41,8 +42,9 @@ describe("mcp-server RelayClient integration", () => {
       });
       dispatcherProc = null;
     }
-    await Promise.all([host?.dispose(), guest?.dispose()]);
+    await Promise.all([host?.dispose(), host2?.dispose(), guest?.dispose()]);
     host = null;
+    host2 = null;
     guest = null;
     if (relay) {
       await relay.close();
@@ -370,5 +372,54 @@ process.exit(1);
     // 5. clearRoomConversation removes room link cleanly.
     clearRoomConversation(dataDir, "HSK-TEST-1A");
     expect(getLinkedConversationId(dataDir, "HSK-TEST-1A")).toBeNull();
+  });
+
+  it("persists active session and auto-reconnects to publish replies after MCP server restart", async () => {
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-restart-host-");
+    const guestDir = makeTempDir("hsk-restart-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
+
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "claude"
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Guest sends a prompt before Host MCP server restarts.
+    const guestWait = guest.sendPrompt({
+      text: "10 a kadar say",
+      inputSource: "panel",
+      waitForReply: true,
+      timeoutSec: 5
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const guestPromptId = Object.keys(host.store.getPendingPrompts().prompts)[0];
+    expect(guestPromptId).toBeTruthy();
+
+    // Simulate MCP server restart (dispose keeps active_session.json intact).
+    await host.dispose();
+    host = null;
+
+    // New RelayClient instance must auto-restore session on publishReply without manual rejoin.
+    host2 = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    expect(host2.store.loadSession()?.roomCode).toBe(created.roomCode);
+    await host2.publishReply({
+      promptMessageId: guestPromptId,
+      text: "1, 2, 3, 4, 5, 6, 7, 8, 9, 10"
+    });
+
+    const res = await guestWait;
+    expect(res.replyStatus).toBe("replied");
+    expect(res.reply?.text).toBe("1, 2, 3, 4, 5, 6, 7, 8, 9, 10");
+
+    // Explicit leave clears persisted session cleanly.
+    await host2.leaveRoom(true);
+    expect(host2.store.loadSession()).toBeNull();
   });
 });

@@ -496,7 +496,7 @@ function t(): UiStrings {
   return STRINGS[state.lang];
 }
 
-const app = new App({ name: "AIchat_handshake", version: "1.5.1" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.5.2" }, {});
 let pollActive = false;
 let composerDraft = "";
 

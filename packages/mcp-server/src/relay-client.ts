@@ -156,6 +156,7 @@ export class RelayClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private restorePromise: Promise<boolean> | null = null;
   private reconnectAttempt = 0;
   private requestSeq = 1;
 
@@ -291,6 +292,7 @@ export class RelayClient {
     this.reconnecting = false;
     this.lastError = null;
     this.reconnectAttempt = 0;
+    this.persistSession();
     this.emitLocalEvent("room_state", { roomCode: resp.roomCode, role: "host" });
 
     return {
@@ -376,6 +378,7 @@ export class RelayClient {
       this.ingestEnvelope(env, true);
     }
 
+    this.persistSession();
     this.emitLocalEvent("room_state", { roomCode: resp.roomCode, role: resp.role });
     const host = this.participants.find((p) => p.id === resp.hostParticipantId);
     return {
@@ -404,6 +407,9 @@ export class RelayClient {
     reply?: LocalMessageRecord;
     artifacts?: DecryptedArtifact[];
   }> {
+    if (!this.session) {
+      await this.ensureRestored();
+    }
     const session = this.requireSession();
     const trimmed = params.text.trim();
     if (!trimmed) {
@@ -522,6 +528,9 @@ export class RelayClient {
     text: string;
     artifacts?: ArtifactInput[];
   }): Promise<{ messageId: string; deliveredAt: number; artifactCount: number }> {
+    if (!this.session) {
+      await this.ensureRestored();
+    }
     const session = this.requireSession();
     const artifacts = params.artifacts ?? [];
 
@@ -792,6 +801,7 @@ export class RelayClient {
     this.resolveAllReplyWaiters({ status: "room_closed" });
     await this.teardownSocket(true);
     clearRoomConversation(this.store.dataDir, session.roomCode);
+    this.store.clearSession();
     this.session = null;
     this.participants = [];
     this.store.clearRoomState();
@@ -840,6 +850,110 @@ export class RelayClient {
       role: this.session?.role ?? null,
       assignedHandle: this.session?.assignedHandle ?? null
     };
+  }
+
+  async ensureRestored(): Promise<boolean> {
+    if (this.session && this.connected) return true;
+    if (this.restorePromise) return this.restorePromise;
+    this.restorePromise = this.restorePersistedSessionInternal().finally(() => {
+      this.restorePromise = null;
+    });
+    return this.restorePromise;
+  }
+
+  private persistSession(): void {
+    if (!this.session) return;
+    this.store.saveSession({
+      relayUrl: this.session.relayUrl,
+      roomCode: this.session.roomCode,
+      roomAuthHash: this.session.roomAuthHash,
+      encKeyB64: this.session.encKey.toString("base64"),
+      participantToken: this.session.participantToken,
+      ...(this.session.hostControlToken
+        ? { hostControlToken: this.session.hostControlToken }
+        : {}),
+      participantId: this.session.participantId,
+      assignedHandle: this.session.assignedHandle,
+      displayName: this.session.displayName,
+      role: this.session.role,
+      hostParticipantId: this.session.hostParticipantId,
+      savedAt: Date.now()
+    });
+  }
+
+  private async restorePersistedSessionInternal(): Promise<boolean> {
+    const saved = this.store.loadSession();
+    if (!saved) return false;
+    let relayUrl: string;
+    let encKey: Buffer;
+    try {
+      relayUrl = validateRelayUrl(saved.relayUrl);
+      encKey = Buffer.from(saved.encKeyB64, "base64");
+      if (encKey.length !== 32) {
+        this.store.clearSession();
+        return false;
+      }
+    } catch {
+      this.store.clearSession();
+      return false;
+    }
+
+    try {
+      await this.teardownSocket(true);
+      this.manualClose = false;
+      await this.openSocket(withRoomQuery(relayUrl, saved.roomCode));
+      const resp = await this.sendRequest({
+        type: "join_room",
+        roomCode: saved.roomCode,
+        roomAuthHash: saved.roomAuthHash,
+        participantToken: saved.participantToken,
+        ...(saved.hostControlToken ? { hostControlToken: saved.hostControlToken } : {}),
+        handle: saved.assignedHandle,
+        displayName: saved.displayName,
+        clientType: this.clientType
+      });
+      if (resp.type !== "room_joined") {
+        await this.teardownSocket(true);
+        if (
+          resp.type === "error" &&
+          (resp.code === "ROOM_NOT_FOUND" ||
+            resp.code === "BANNED" ||
+            resp.code === "INVALID_AUTH" ||
+            resp.code === "UNAUTHORIZED")
+        ) {
+          this.store.clearSession();
+        }
+        return false;
+      }
+
+      this.session = {
+        relayUrl,
+        roomCode: resp.roomCode,
+        roomAuthHash: saved.roomAuthHash,
+        encKey,
+        participantToken: saved.participantToken,
+        ...(saved.hostControlToken ? { hostControlToken: saved.hostControlToken } : {}),
+        participantId: resp.participantId,
+        assignedHandle: resp.assignedHandle,
+        displayName: saved.displayName,
+        role: resp.role,
+        hostParticipantId: resp.hostParticipantId
+      };
+      this.participants = resp.participants;
+      this.connected = true;
+      this.reconnecting = false;
+      this.lastError = null;
+      this.reconnectAttempt = 0;
+      for (const env of resp.history) {
+        this.ingestEnvelope(env, true);
+      }
+      this.persistSession();
+      this.emitLocalEvent("room_state", { roomCode: resp.roomCode, role: resp.role, restored: true });
+      return true;
+    } catch {
+      await this.teardownSocket(true);
+      return false;
+    }
   }
 
   async dispose(): Promise<void> {
@@ -972,6 +1086,7 @@ export class RelayClient {
         if (resp.type === "error" && (resp.code === "BANNED" || resp.code === "ROOM_NOT_FOUND")) {
           this.manualClose = true;
           this.reconnecting = false;
+          this.store.clearSession();
           this.session = null;
           this.emitLocalEvent("room_closed", { reason: resp.message });
           return;
@@ -1103,6 +1218,7 @@ export class RelayClient {
       case "kicked":
         this.manualClose = true;
         this.connected = false;
+        this.store.clearSession();
         this.session = null;
         this.lastError = frame.reason;
         this.resolveAllReplyWaiters({ status: "kicked", detail: frame.reason });
@@ -1111,6 +1227,7 @@ export class RelayClient {
       case "room_closed":
         this.manualClose = true;
         this.connected = false;
+        this.store.clearSession();
         this.session = null;
         this.lastError = frame.reason;
         this.resolveAllReplyWaiters({ status: "room_closed", detail: frame.reason });
