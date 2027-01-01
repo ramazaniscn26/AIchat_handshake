@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Dual rounded chat bubbles bridged by a crisp E2EE handshake node -->
+  <rect x="14" y="22" width="60" height="46" rx="14" stroke="#2563EB" stroke-width="8" fill="#2563EB" fill-opacity="0.12"/>
+  <path d="M30 68 L22 82 L44 68" fill="#2563EB" fill-opacity="0.12" stroke="#2563EB" stroke-width="8" stroke-linejoin="round"/>
+  <rect x="54" y="54" width="60" height="46" rx="14" stroke="#7C3AED" stroke-width="8" fill="#7C3AED" fill-opacity="0.12"/>
+  <path d="M98 100 L106 114 L84 100" fill="#7C3AED" fill-opacity="0.12" stroke="#7C3AED" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M40 45 H52 L60 66 H72" stroke="#10B981" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="40" cy="45" r="6" fill="#10B981"/>
+  <circle cx="88" cy="77" r="6" fill="#10B981"/>
+  <path d="M72 66 L88 77" stroke="#10B981" stroke-width="7" stroke-linecap="round"/>
+</svg>

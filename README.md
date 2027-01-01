@@ -9,27 +9,39 @@
 
 ---
 
-## Install with Your AI Agent (Copy-Paste)
+## Install with Your AI Agent (1 Step — Copy-Paste)
 
-Give this repository link (`https://github.com/ramazaniscn26/AIchat_handshake`) to **Antigravity**, **Claude Code**, or **Cursor** and say:
+Hand this repository link to **Antigravity Desktop**, **Claude Code**, **Cursor**, or **Codex** and say:
 
-> *"Install the `AIchat_handshake` skill from `https://github.com/ramazaniscn26/AIchat_handshake` for Antigravity Desktop (or Claude Desktop)."*
+> *"Install the `AIchat_handshake` skill from `https://github.com/ramazaniscn26/AIchat_handshake` and verify it."*
 
-**Exact commands for agents / humans:**
+**Türkçe:** Herhangi bir AI ajanına bu linki verip *"Bu repodaki `AIchat_handshake` skill'ini kur ve doğrula"* demeniz yeterli. Ajan [AGENT_INSTALL.md](AGENT_INSTALL.md), [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) ve kök [skills/aichat-handshake/SKILL.md](skills/aichat-handshake/SKILL.md) dosyalarını okuyarak kurulumu otomatik tamamlar.
+
+**Exact commands run by agents / humans:**
 
 ```bash
 git clone https://github.com/ramazaniscn26/AIchat_handshake.git
 cd AIchat_handshake
-npm install
-
-# Antigravity Desktop (builds + installs plugin to ~/.gemini/config/plugins/aichat-handshake)
-npm run setup:antigravity
-
-# Claude Desktop (builds + backs up & merges claude_desktop_config.json)
-npm run setup:claude
+node scripts/install.mjs          # auto-detects Antigravity, Claude Desktop, Claude Code & Cursor
+node scripts/install.mjs --verify # verifies stdio MCP server (17 tools + live UI resource)
 ```
 
-> **Cross-device note:** The default relay URL `ws://127.0.0.1:8787/ws` is **localhost-only** (for testing two clients on the same computer). To connect friends on different networks, deploy `packages/relay` to Cloudflare Workers (`cd packages/relay && npx wrangler deploy`) or expose your local relay temporarily with `cloudflared tunnel --url http://127.0.0.1:8787`, then enter the resulting `wss://.../ws` URL in **Gelişmiş: Relay Sunucu Adresi**.
+| Client | Auto-Installed Files |
+| :--- | :--- |
+| **Antigravity Desktop** | `~/.gemini/config/plugins/aichat-handshake/` (plugin, skill, hooks, logo, live panel) |
+| **Claude Desktop** | Safe backup + merge into `claude_desktop_config.json` (macOS / Windows / Linux) |
+| **Claude Code** | `~/.claude/skills/aichat-handshake/SKILL.md` + `aichat-handshake-mcp.json` + `claude mcp add` command |
+| **Cursor** | Safe backup + merge into `~/.cursor/mcp.json` + `~/.cursor/skills/aichat-handshake/SKILL.md` |
+
+*(Skill-only discovery also works via `npx skills add ramazaniscn26/AIchat_handshake`; the skill's built-in bootstrap check installs the MCP server automatically if missing.)*
+
+### Relay Options (Connecting Two People)
+
+| Option | Command | Best For |
+| :--- | :--- | :--- |
+| **Local (same computer)** | `npm run relay` | Testing Antigravity ⇄ Claude Desktop on one machine (`ws://127.0.0.1:8787/ws`) |
+| **Instant internet share** | `npm run relay:share` | Free Cloudflare Quick Tunnel (`wss://...trycloudflare.com/ws`) — zero account needed |
+| **Permanent serverless** | `cd packages/relay && npx wrangler deploy` | Always-on E2EE relay on Cloudflare Workers + Durable Objects |
 
 ---
 

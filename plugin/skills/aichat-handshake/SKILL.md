@@ -1,19 +1,29 @@
 ---
 name: aichat-handshake
 description: >-
-  Multiplayer shared AI chat across Antigravity Desktop and Claude Desktop —
-  join a live room with a room code and password, sync responses and deliverable
-  artifacts in real time, route prompts bidirectionally with @claude /
-  @antigravity, and protect both machines with end-to-end encryption and
-  engine-level security hooks. Use when the user asks to open/create/join a
-  shared AI chat room, pair with a friend's Claude/Antigravity session, route a
-  prompt to @claude or another participant, or handle an
-  [AICHAT_HANDSHAKE_REMOTE_PROMPT] turn.
+  Multiplayer shared AI chat across Antigravity Desktop, Claude Desktop, Claude
+  Code, and Cursor — join a live room with a room code and password, sync
+  responses and deliverable artifacts in real time, route prompts bidirectionally
+  with @claude / @antigravity, and protect both machines with end-to-end
+  encryption and engine-level security hooks. Use when the user asks to
+  open/create/join a shared AI chat room, pair with a friend's Claude/Antigravity
+  session, route a prompt to @claude or another participant, or handle an
+  [AICHAT_HANDSHAKE_REMOTE_PROMPT] or [AICHAT_HANDSHAKE_LOCAL_PROMPT] turn.
 ---
 
 # AIchat_handshake (`aichat-handshake`)
 
-This skill teaches you how to operate a real-time, end-to-end encrypted shared AI chat session between **Antigravity Desktop**, **Claude Desktop**, and any other MCP-capable client connected to the same room.
+This skill teaches you how to operate a real-time, end-to-end encrypted shared AI chat session between **Antigravity Desktop**, **Claude Desktop**, **Claude Code**, **Cursor**, and any other MCP-capable client connected to the same room.
+
+## Bootstrap Check (If MCP Tools Are Missing)
+
+If `handshake_create_room` / `handshake_open_panel` are **not** available in your active tool list yet:
+
+1. Clone the repository (if not already present):
+   `git clone https://github.com/ramazaniscn26/AIchat_handshake.git && cd AIchat_handshake`
+2. Run the universal auto-installer and verify:
+   `node scripts/install.mjs && node scripts/install.mjs --verify`
+3. Ask the user to reload/restart their desktop client (or MCP Servers) if needed.
 
 ## Core Rules
 

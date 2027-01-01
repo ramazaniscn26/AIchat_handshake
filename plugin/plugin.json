@@ -1,6 +1,14 @@
 {
   "name": "aichat-handshake",
-  "description": "Multiplayer shared AI chat across Antigravity Desktop & Claude Desktop — join with a room password, sync responses & deliverable artifacts live, route bidirectionally with @claude / @antigravity, end-to-end encrypted with engine-level security hooks.",
+  "displayName": "AIchat_handshake",
+  "version": "1.1.0",
+  "description": "Multiplayer shared AI chat across Antigravity Desktop, Claude Desktop, Claude Code & Cursor — join with a room code and password, sync responses & artifacts live, route bidirectionally with @claude / @antigravity, end-to-end encrypted.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Yeni bir AIchat_handshake odası aç ve Handshake panelini başlat",
+    "Arkadaşımın verdiği oda kodu ve şifreyle Handshake odasına katıl",
+    "Aktif Handshake odasının durumunu ve bağlı ajanları göster"
+  ],
   "author": {
     "name": "Ramazanİşçen",
     "url": "https://github.com/ramazaniscn26"
