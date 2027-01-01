@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Universal zero-dependency auto-installer & verifier for AIchat_handshake.
-// Supports: Antigravity Desktop, Claude Desktop, Claude Code, and Cursor.
+// Supports: Antigravity Desktop, Claude Desktop, Claude Code, Cursor, Gemini CLI, Codex CLI, and Windsurf.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,7 +14,15 @@ const skillSrcFile = path.join(repoRoot, "skills", "aichat-handshake", "SKILL.md
 const serverEntry = path.join(pluginSrcDir, "dist", "mcp-server.mjs");
 const uiEntry = path.join(pluginSrcDir, "dist", "ui", "room.html");
 
-const ALL_TARGETS = ["antigravity", "claude-desktop", "claude-code", "cursor"];
+const ALL_TARGETS = [
+  "antigravity",
+  "claude-desktop",
+  "claude-code",
+  "cursor",
+  "gemini-cli",
+  "codex",
+  "windsurf"
+];
 
 function parseArgs(argv) {
   let target = "auto";
@@ -77,7 +85,10 @@ function resolveClaudeDesktopConfigPath(homeDir) {
 
 function detectTargets(homeDir) {
   const detected = [];
-  if (fs.existsSync(path.join(homeDir, ".gemini"))) {
+  if (
+    fs.existsSync(path.join(homeDir, ".gemini", "config")) ||
+    fs.existsSync(path.join(homeDir, ".gemini", "antigravity"))
+  ) {
     detected.push("antigravity");
   }
   const claudeDir = path.dirname(resolveClaudeDesktopConfigPath(homeDir));
@@ -89,6 +100,15 @@ function detectTargets(homeDir) {
   }
   if (fs.existsSync(path.join(homeDir, ".cursor"))) {
     detected.push("cursor");
+  }
+  if (fs.existsSync(path.join(homeDir, ".gemini", "settings.json"))) {
+    detected.push("gemini-cli");
+  }
+  if (fs.existsSync(path.join(homeDir, ".codex"))) {
+    detected.push("codex");
+  }
+  if (fs.existsSync(path.join(homeDir, ".codeium", "windsurf"))) {
+    detected.push("windsurf");
   }
   return detected;
 }
@@ -143,6 +163,48 @@ function backupAndReadJson(filePath) {
     parsed.mcpServers = {};
   }
   return { config: parsed, backupPath };
+}
+
+function backupAndReadText(filePath) {
+  if (!fs.existsSync(filePath)) {
+    return { raw: "", backupPath: null };
+  }
+  const raw = fs.readFileSync(filePath, "utf8");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupPath = `${filePath}.backup-${stamp}`;
+  fs.copyFileSync(filePath, backupPath);
+  return { raw, backupPath };
+}
+
+function stripCodexHandshakeSection(raw) {
+  let cleaned = raw.replace(/\r?\n?# BEGIN aichat-handshake[\s\S]*?# END aichat-handshake\r?\n?/g, "\n");
+  const lines = cleaned.split(/\r?\n/);
+  const kept = [];
+  let skipping = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^\[mcp_servers\.aichat_handshake\]$/.test(trimmed)) {
+      skipping = true;
+      continue;
+    }
+    if (skipping && /^\[/.test(trimmed)) {
+      skipping = false;
+    }
+    if (!skipping) {
+      kept.push(line);
+    }
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
+function formatCodexHandshakeBlock(args) {
+  return [
+    "# BEGIN aichat-handshake",
+    "[mcp_servers.aichat_handshake]",
+    `command = ${JSON.stringify(process.execPath)}`,
+    `args = [${args.map((a) => JSON.stringify(a)).join(", ")}]`,
+    "# END aichat-handshake"
+  ].join("\n");
 }
 
 function buildServerArgs(clientType, dataDir, relayUrl) {
@@ -282,6 +344,125 @@ function uninstallCursor(homeDir) {
   return { target: "cursor", action: "uninstalled", mcpConfigPath: mcpPath, backupPath };
 }
 
+function installGeminiCli(homeDir, relayUrl) {
+  const mcpPath = path.join(homeDir, ".gemini", "settings.json");
+  const dataDir = path.join(homeDir, ".aichat-handshake", "gemini-cli");
+  const { config, backupPath } = backupAndReadJson(mcpPath);
+  config.mcpServers["aichat-handshake"] = {
+    command: process.execPath,
+    args: buildServerArgs("gemini-cli", dataDir, relayUrl)
+  };
+  fs.mkdirSync(path.dirname(mcpPath), { recursive: true });
+  fs.writeFileSync(mcpPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+
+  const skillDestDir = path.join(homeDir, ".gemini", "skills", "aichat-handshake");
+  const skillDest = path.join(skillDestDir, "SKILL.md");
+  fs.mkdirSync(skillDestDir, { recursive: true });
+  fs.copyFileSync(skillSrcFile, skillDest);
+
+  return {
+    target: "gemini-cli",
+    action: "installed",
+    mcpConfigPath: mcpPath,
+    backupPath,
+    skillPath: skillDest,
+    nextStep: "Restart Gemini CLI (or run /mcp refresh) to activate aichat-handshake."
+  };
+}
+
+function uninstallGeminiCli(homeDir) {
+  const mcpPath = path.join(homeDir, ".gemini", "settings.json");
+  const skillDestDir = path.join(homeDir, ".gemini", "skills", "aichat-handshake");
+  let backupPath = null;
+  if (fs.existsSync(mcpPath)) {
+    const res = backupAndReadJson(mcpPath);
+    backupPath = res.backupPath;
+    delete res.config.mcpServers["aichat-handshake"];
+    fs.writeFileSync(mcpPath, JSON.stringify(res.config, null, 2) + "\n", "utf8");
+  }
+  fs.rmSync(skillDestDir, { recursive: true, force: true });
+  return { target: "gemini-cli", action: "uninstalled", mcpConfigPath: mcpPath, backupPath };
+}
+
+function installCodex(homeDir, relayUrl) {
+  const configPath = path.join(homeDir, ".codex", "config.toml");
+  const dataDir = path.join(homeDir, ".aichat-handshake", "codex");
+  const { raw, backupPath } = backupAndReadText(configPath);
+  const existing = stripCodexHandshakeSection(raw);
+  const block = formatCodexHandshakeBlock(buildServerArgs("codex", dataDir, relayUrl));
+  const nextContent = existing ? `${existing}\n\n${block}\n` : `${block}\n`;
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  fs.writeFileSync(configPath, nextContent, "utf8");
+
+  const skillDestDir = path.join(homeDir, ".codex", "skills", "aichat-handshake");
+  const skillDest = path.join(skillDestDir, "SKILL.md");
+  fs.mkdirSync(skillDestDir, { recursive: true });
+  fs.copyFileSync(skillSrcFile, skillDest);
+
+  return {
+    target: "codex",
+    action: "installed",
+    configPath,
+    backupPath,
+    skillPath: skillDest,
+    nextStep: "Restart OpenAI Codex CLI to load the aichat_handshake MCP server."
+  };
+}
+
+function uninstallCodex(homeDir) {
+  const configPath = path.join(homeDir, ".codex", "config.toml");
+  const skillDestDir = path.join(homeDir, ".codex", "skills", "aichat-handshake");
+  let backupPath = null;
+  if (fs.existsSync(configPath)) {
+    const res = backupAndReadText(configPath);
+    backupPath = res.backupPath;
+    const cleaned = stripCodexHandshakeSection(res.raw);
+    fs.writeFileSync(configPath, cleaned ? `${cleaned}\n` : "", "utf8");
+  }
+  fs.rmSync(skillDestDir, { recursive: true, force: true });
+  return { target: "codex", action: "uninstalled", configPath, backupPath };
+}
+
+function installWindsurf(homeDir, relayUrl) {
+  const mcpPath = path.join(homeDir, ".codeium", "windsurf", "mcp_config.json");
+  const dataDir = path.join(homeDir, ".aichat-handshake", "windsurf");
+  const { config, backupPath } = backupAndReadJson(mcpPath);
+  config.mcpServers["aichat-handshake"] = {
+    command: process.execPath,
+    args: buildServerArgs("windsurf", dataDir, relayUrl)
+  };
+  fs.mkdirSync(path.dirname(mcpPath), { recursive: true });
+  fs.writeFileSync(mcpPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+
+  const skillDestDir = path.join(homeDir, ".codeium", "windsurf", "skills", "aichat-handshake");
+  const skillDest = path.join(skillDestDir, "SKILL.md");
+  fs.mkdirSync(skillDestDir, { recursive: true });
+  fs.copyFileSync(skillSrcFile, skillDest);
+
+  return {
+    target: "windsurf",
+    action: "installed",
+    mcpConfigPath: mcpPath,
+    backupPath,
+    skillPath: skillDest,
+    nextStep: "Reload Windsurf MCP servers to activate aichat-handshake."
+  };
+}
+
+function uninstallWindsurf(homeDir) {
+  const mcpPath = path.join(homeDir, ".codeium", "windsurf", "mcp_config.json");
+  const skillDestDir = path.join(homeDir, ".codeium", "windsurf", "skills", "aichat-handshake");
+  let backupPath = null;
+  if (fs.existsSync(mcpPath)) {
+    const res = backupAndReadJson(mcpPath);
+    backupPath = res.backupPath;
+    delete res.config.mcpServers["aichat-handshake"];
+    fs.writeFileSync(mcpPath, JSON.stringify(res.config, null, 2) + "\n", "utf8");
+  }
+  fs.rmSync(skillDestDir, { recursive: true, force: true });
+  return { target: "windsurf", action: "uninstalled", mcpConfigPath: mcpPath, backupPath };
+}
+
 async function runVerify() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(uiEntry)) {
     return { ok: false, error: `Missing build artifacts (${serverEntry} or ${uiEntry}).` };
@@ -403,7 +584,7 @@ async function main() {
 
   if (targets.length === 0) {
     const msg =
-      "No supported AI desktop clients auto-detected under home directory. Pass --target=antigravity|claude-desktop|claude-code|cursor|all.";
+      "No supported AI desktop clients auto-detected under home directory. Pass --target=antigravity|claude-desktop|claude-code|cursor|gemini-cli|codex|windsurf|all.";
     if (args.json) {
       console.log(JSON.stringify({ ok: false, detected: [], message: msg }, null, 2));
     } else {
@@ -423,11 +604,17 @@ async function main() {
       else if (t === "claude-desktop") results.push(uninstallClaudeDesktop(args.homeDir));
       else if (t === "claude-code") results.push(uninstallClaudeCode(args.homeDir));
       else if (t === "cursor") results.push(uninstallCursor(args.homeDir));
+      else if (t === "gemini-cli") results.push(uninstallGeminiCli(args.homeDir));
+      else if (t === "codex") results.push(uninstallCodex(args.homeDir));
+      else if (t === "windsurf") results.push(uninstallWindsurf(args.homeDir));
     } else {
       if (t === "antigravity") results.push(installAntigravity(args.homeDir));
       else if (t === "claude-desktop") results.push(installClaudeDesktop(args.homeDir, args.relayUrl));
       else if (t === "claude-code") results.push(installClaudeCode(args.homeDir, args.relayUrl));
       else if (t === "cursor") results.push(installCursor(args.homeDir, args.relayUrl));
+      else if (t === "gemini-cli") results.push(installGeminiCli(args.homeDir, args.relayUrl));
+      else if (t === "codex") results.push(installCodex(args.homeDir, args.relayUrl));
+      else if (t === "windsurf") results.push(installWindsurf(args.homeDir, args.relayUrl));
     }
   }
 

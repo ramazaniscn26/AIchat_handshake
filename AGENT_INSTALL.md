@@ -16,8 +16,8 @@ node scripts/install.mjs --json
 
 `scripts/install.mjs` automatically:
 1. Runs `npm install && npm run build` if `plugin/dist/mcp-server.mjs` or `plugin/dist/ui/room.html` is not yet built.
-2. Auto-detects installed clients on this computer (**Antigravity Desktop**, **Claude Desktop**, **Claude Code**, **Cursor**).
-3. Creates timestamped backups before merging any existing JSON config (`claude_desktop_config.json`, `.cursor/mcp.json`).
+2. Auto-detects installed clients on this computer (**Antigravity Desktop**, **Claude Desktop**, **Claude Code**, **Gemini CLI**, **OpenAI Codex CLI**, **Cursor**, **Windsurf**).
+3. Creates timestamped backups before merging any existing config (`claude_desktop_config.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.codex/config.toml`, `.codeium/windsurf/mcp_config.json`).
 4. Installs the plugin / MCP server (using absolute `process.execPath` so GUI apps never hit `ENOENT`) and copies `SKILL.md`.
 
 To target a specific host explicitly:
@@ -25,9 +25,31 @@ To target a specific host explicitly:
 node scripts/install.mjs --target=antigravity --json
 node scripts/install.mjs --target=claude-desktop --json
 node scripts/install.mjs --target=claude-code --json
+node scripts/install.mjs --target=gemini-cli --json
+node scripts/install.mjs --target=codex --json
 node scripts/install.mjs --target=cursor --json
+node scripts/install.mjs --target=windsurf --json
 node scripts/install.mjs --target=all --json
 ```
+
+For **VS Code Copilot**, **Cline / Roo Code** (DeepSeek, GPT, Gemini, Ollama), or **OpenCode**, merge this snippet into the client's MCP JSON configuration:
+```json
+{
+  "mcpServers": {
+    "aichat-handshake": {
+      "command": "/ABSOLUTE/PATH/TO/node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/AIchat_handshake/plugin/dist/mcp-server.mjs",
+        "--data-dir",
+        "/ABSOLUTE/PATH/TO/.aichat-handshake/deepseek",
+        "--client-type",
+        "deepseek"
+      ]
+    }
+  }
+}
+```
+*(Browser-only web apps such as `gemini.google.com`, `chat.deepseek.com`, and `chatgpt.com` cannot spawn local stdio MCP servers directly — connect those models via an MCP-compatible client above.)*
 
 To bake in a shared `wss://` relay URL:
 ```bash
@@ -40,7 +62,7 @@ node scripts/install.mjs --relay-url wss://your-relay.example.com/ws --json
 node scripts/install.mjs --verify --json
 ```
 
-Confirm the JSON output has `"ok": true`, `"totalTools": 17`, `"uiMimeType": "text/html;profile=mcp-app"`, and empty `"stderr"`.
+Confirm the JSON output has `"ok": true`, `"totalTools": 18`, `"totalPrompts": 5`, `"uiMimeType": "text/html;profile=mcp-app"`, and empty `"stderr"`.
 
 ## 4. Tell the User How to Start a Room
 
@@ -51,7 +73,7 @@ After verifying, tell the user plainly:
    - **Instant share with a friend on another network (free Cloudflare Quick Tunnel):** `npm run relay:share` → share the printed `wss://...trycloudflare.com/ws` URL.
    - **Permanent serverless relay (Cloudflare Workers + Durable Objects):** `cd packages/relay && npx wrangler deploy`.
 3. **Open the Handshake Live Panel inside a conversation side pane** (avoid sending active prompts from Antigravity's left-sidebar global view, which is read-only).
-4. **Create/Join with a `>= 8` char password** and route bidirectionally (`untagged` → Host AI; `@claude` / `@antigravity` → tagged AI).
+4. **Create/Join with a `>= 8` char password** and route bidirectionally (`untagged` → Host AI; `@claude` / `@gpt` / `@gemini` / `@deepseek` / `@codex` / `@antigravity` → tagged AI).
 
 ## Uninstall
 

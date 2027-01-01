@@ -78,7 +78,7 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.0.0" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.3.0" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -342,7 +342,7 @@ function render(): void {
           <span class="brand">AIchat_handshake</span>
           <span class="badge">E2EE</span>
         </div>
-        <span class="muted">Antigravity ⇄ Claude Desktop</span>
+        <span class="muted">Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek</span>
       </div>
       <div class="setup">
         ${state.errorMessage ? `<div class="banner error">${escapeHtml(state.errorMessage)}</div>` : ""}
@@ -370,7 +370,7 @@ function render(): void {
           </div>
           <div class="field">
             <label for="inp-handle">Ajan Etiketi (@handle)</label>
-            <input id="inp-handle" placeholder="antigravity veya claude" value="${escapeHtml(s.assignedHandle ?? "")}" />
+            <input id="inp-handle" placeholder="antigravity, claude, gpt, gemini, deepseek..." value="${escapeHtml(s.assignedHandle ?? "")}" />
           </div>
           <details>
             <summary class="muted" style="cursor:pointer;">Gelişmiş: Relay Sunucu Adresi</summary>
@@ -384,7 +384,7 @@ function render(): void {
         </div>
         <div class="muted">
           • Etiketsiz promptlar varsayılan olarak oturum sahibinin AI'ında çalışır.<br>
-          • <code>@claude</code> gibi etiketlerle her iki taraf da karşı tarafın ajanını çalıştırabilir.<br>
+          • <code>@claude</code>, <code>@gpt</code>, <code>@gemini</code>, <code>@deepseek</code> gibi etiketlerle her iki taraf da karşı tarafın ajanını çalıştırabilir.<br>
           • Şifreniz Relay sunucusuna asla düz metin olarak gönderilmez.
         </div>
       </div>
@@ -457,7 +457,7 @@ function render(): void {
         <span id="target-preview" class="target-preview"></span>
       </div>
       <div class="composer-row">
-        <textarea id="inp-composer" placeholder="Mesaj yazın… (Etiketsiz → Host, @claude → Claude)">${escapeHtml(composerDraft)}</textarea>
+        <textarea id="inp-composer" placeholder="Mesaj yazın… (Etiketsiz → Host, @claude / @gpt / @gemini / @deepseek → ilgili AI)">${escapeHtml(composerDraft)}</textarea>
         <button id="btn-send" class="primary">Gönder</button>
       </div>
     </div>

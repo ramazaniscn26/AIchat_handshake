@@ -2,13 +2,14 @@
 name: aichat-handshake
 description: >-
   Join a shared end-to-end encrypted AIchat_handshake room from Claude Desktop
-  to pair live with Antigravity Desktop or other MCP clients using a room code
-  and password.
+  to pair live with Antigravity Desktop, GPT/Codex, Gemini CLI, Cursor,
+  Windsurf, DeepSeek (via MCP clients), or another Claude instance using a room
+  code and password.
 ---
 
 # AIchat_handshake — Claude Desktop Guide (`aichat-handshake`)
 
-Use the `aichat-handshake` MCP tools to join a password-paired, end-to-end encrypted room shared live with **Antigravity Desktop** (or another MCP client).
+Use the `aichat-handshake` MCP tools to join a password-paired, end-to-end encrypted room shared live with **Antigravity Desktop**, **OpenAI Codex/GPT**, **Gemini CLI**, **Cursor**, **Windsurf**, **Cline / Roo Code** (DeepSeek, GPT, Gemini, Ollama), or another **Claude** instance.
 
 ## Core Behavior Rules
 

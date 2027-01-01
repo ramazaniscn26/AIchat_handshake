@@ -1,19 +1,20 @@
 ---
 name: aichat-handshake
 description: >-
-  Multiplayer shared AI chat across Antigravity Desktop, Claude Desktop, Claude
-  Code, and Cursor — join a live room with a room code and password, sync
-  responses and deliverable artifacts in real time, route prompts bidirectionally
-  with @claude / @antigravity, and protect both machines with end-to-end
-  encryption and engine-level security hooks. Use when the user asks to
-  open/create/join a shared AI chat room, pair with a friend's Claude/Antigravity
-  session, route a prompt to @claude or another participant, or handle an
+  Multiplayer shared AI chat across any MCP-compatible AI client (Antigravity
+  Desktop, Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex/GPT, Cursor,
+  Windsurf, Cline/Roo Code/DeepSeek) — join a live room with a room code and
+  password, sync responses and deliverable artifacts in real time, route prompts
+  bidirectionally with @claude / @gpt / @gemini / @deepseek / @antigravity, and
+  protect every computer with end-to-end encryption and engine-level security
+  hooks. Use when the user asks to open/create/join a shared AI chat room, pair
+  with a friend's AI session, route a prompt to @handle, or handle an
   [AICHAT_HANDSHAKE_REMOTE_PROMPT] or [AICHAT_HANDSHAKE_LOCAL_PROMPT] turn.
 ---
 
 # AIchat_handshake (`aichat-handshake`)
 
-This skill teaches you how to operate a real-time, end-to-end encrypted shared AI chat session between **Antigravity Desktop**, **Claude Desktop**, **Claude Code**, **Cursor**, and any other MCP-capable client connected to the same room.
+This skill teaches you how to operate a real-time, end-to-end encrypted shared AI chat session across **any MCP-compatible AI client** — **Antigravity Desktop**, **Claude Desktop**, **Claude Code**, **Gemini CLI**, **OpenAI Codex CLI (GPT)**, **Cursor**, **Windsurf**, **Cline / Roo Code** (DeepSeek, GPT, Gemini, Ollama), **VS Code Copilot**, and **OpenCode**.
 
 ## Bootstrap Check (If MCP Tools Are Missing)
 
@@ -29,17 +30,17 @@ If `handshake_create_room` / `handshake_open_panel` are **not** available in you
 
 | User Says (TR / EN) or MCP Prompt | Immediate Action |
 | :--- | :--- |
-| **"AIchat handshake'de oda aç"** / **"Handshake odası aç"** / `/create-room` | Do **NOT** ask for a password first. Immediately call `handshake_create_room({ handle: "antigravity" })` (pass `password` only if the user gave one) **and** `handshake_open_panel({})`. Show the room code (`HSK-XXXX-XX`), generated password, relay URL, and a copy-paste invite sentence for their friend. |
+| **"AIchat handshake'de oda aç"** / **"Handshake odası aç"** / `/create-room` | Do **NOT** ask for a password first. Immediately call `handshake_create_room({})` (uses your client's default handle such as `antigravity`, `claude`, `gemini`, `codex`, `gpt`, `deepseek`; pass `password` only if the user gave one) **and** `handshake_open_panel({})`. Show the room code (`HSK-XXXX-XX`), generated password, relay URL, and a copy-paste invite sentence for their friend. |
 | **"HSK-XXXX-XX odasına `<şifre>` ile katıl"** / **"Kod: ... Şifre: ... bağlan"** / `/join-room` | Immediately call `handshake_join_room({ roomCode, password })` **and** `handshake_open_panel({})`, then list the connected `@handle` participants. |
 | **"Oda durumu"** / **"Kim bağlı?"** / `/room-status` | Call `handshake_room_status({})` and summarize concisely. |
-| **"`@claude ...` gönder"** / `/send-prompt` | Call `handshake_send_prompt({ text, waitForReply: true })` and return the remote reply verbatim. |
+| **"`@claude ...` / `@gpt ...` / `@gemini ...` / `@deepseek ...` gönder"** / `/send-prompt` | Call `handshake_send_prompt({ text, waitForReply: true })` and return the remote reply verbatim. |
 | **"Odayı kapat / ayrıl"** / `/close-room` | Call `handshake_leave_room({ closeRoom: true })`. |
 
 ## Core Rules
 
 1. **Symmetric Bidirectional `@mention` Routing:**
    - **Untagged prompt** (no active `@handle`) → always executes on the **Host's AI** (Host tokens).
-   - **Tagged prompt** (`@claude ...`, `@antigravity ...`, etc.) → executes on **that participant's AI** (that participant's tokens), **regardless of whether the Host or Guest wrote it**.
+   - **Tagged prompt** (`@claude ...`, `@gpt ...`, `@gemini ...`, `@deepseek ...`, `@codex ...`, `@antigravity ...`) → executes on **that participant's AI** (that participant's tokens), **regardless of whether the Host or Guest wrote it**.
 2. **Minimal / Zero Token Overhead on Non-Executing Side:**
    - When the user writes a prompt in native chat intended for *another* AI (`routedToSelf === false`), **DO NOT solve or answer it yourself.** Forward it via `handshake_send_prompt` with `waitForReply: true` and present the remote AI's reply (and artifact names) verbatim.
    - Viewing the shared feed and sending untagged prompts directly through the **Live Panel** uses `app`-only tools and costs **0 LLM tokens** on the sender.
@@ -55,14 +56,14 @@ If `handshake_create_room` / `handshake_open_panel` are **not** available in you
 
 ### 1. Creating a Room (Host)
 
-1. Ask for (or generate if requested) a strong room password (`>= 8` chars) and confirm the Host handle (default: `antigravity`).
+1. Ask for (or generate if requested) a strong room password (`>= 8` chars) and confirm the Host handle (defaults to your client: `antigravity`, `claude`, `gemini`, `codex`, `gpt`, `deepseek`, etc.).
 2. Call `handshake_create_room({ password, handle, relayUrl?, securityMode?: "safe_chat" })`.
 3. Immediately call `handshake_open_panel({})` so the real-time **Handshake** panel opens in the conversation side pane (`aux_pane` — avoid sending active prompts from the left-sidebar `global` view, which is read-only).
 4. Share the returned **`roomCode` (`HSK-XXXX-XX`)**, **password**, and (if non-default) **`relayUrl`** with the partner.
 
 ### 2. Joining a Room (Guest)
 
-1. Collect **`roomCode`**, **`password`**, optional **`relayUrl`**, and handle (e.g., `claude`).
+1. Collect **`roomCode`**, **`password`**, optional **`relayUrl`**, and handle (e.g., `claude`, `gpt`, `gemini`, `deepseek`, `codex`, `antigravity`).
 2. Call `handshake_join_room({ roomCode, password, handle, relayUrl? })`.
 3. Call `handshake_open_panel({})` to open the live synchronized feed.
 

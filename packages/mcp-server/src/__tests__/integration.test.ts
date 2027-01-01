@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startRelayServer, type RunningRelayServer } from "@aichat-handshake/relay/dist/node-server.js";
-import { RelayClient } from "../relay-client.js";
+import { RelayClient, defaultHandleForClient } from "../relay-client.js";
+import { StateStore } from "../state-store.js";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -223,5 +224,23 @@ describe("mcp-server RelayClient integration", () => {
     expect(html).not.toMatch(/<script[^>]+src=/i);
     expect(html).not.toMatch(/<link[^>]+href=["']https?:/i);
     expect(html).toContain("AIchat_handshake");
+  });
+
+  it("maps default handles and safe autoRunSafe defaults for non-Antigravity MCP clients", () => {
+    expect(defaultHandleForClient("gemini-cli")).toBe("gemini");
+    expect(defaultHandleForClient("codex")).toBe("codex");
+    expect(defaultHandleForClient("deepseek")).toBe("deepseek");
+    expect(defaultHandleForClient("openai-gpt")).toBe("gpt");
+    expect(defaultHandleForClient("claude-desktop")).toBe("claude");
+    expect(defaultHandleForClient("cursor")).toBe("cursor");
+    expect(defaultHandleForClient("windsurf")).toBe("windsurf");
+    expect(defaultHandleForClient("antigravity")).toBe("antigravity");
+
+    for (const clientType of ["gemini-cli", "codex", "windsurf"]) {
+      const dir = makeTempDir(`hsk-store-${clientType}-`);
+      tempDirs.push(dir);
+      const store = new StateStore(dir, clientType);
+      expect(store.getSettings().autoRunSafe).toBe(false);
+    }
   });
 });

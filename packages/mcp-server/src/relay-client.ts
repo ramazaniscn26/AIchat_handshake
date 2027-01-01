@@ -102,6 +102,18 @@ function makeMessageId(prefix = "msg"): string {
   return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
+export function defaultHandleForClient(clientType: string): string {
+  const t = clientType.toLowerCase();
+  if (t.includes("claude")) return "claude";
+  if (t.includes("gemini")) return "gemini";
+  if (t.includes("codex")) return "codex";
+  if (t.includes("gpt") || t.includes("openai")) return "gpt";
+  if (t.includes("deepseek")) return "deepseek";
+  if (t.includes("cursor")) return "cursor";
+  if (t.includes("windsurf")) return "windsurf";
+  return "antigravity";
+}
+
 function withRoomQuery(validatedRelayUrl: string, roomCode: string): string {
   const url = new URL(validatedRelayUrl);
   url.searchParams.set("room", roomCode.toUpperCase());
@@ -221,7 +233,7 @@ export class RelayClient {
     const hostControlToken = generateSecretToken();
     const participantToken = generateSecretToken();
     const handle = normalizeHandle(
-      params.handle || (this.clientType.includes("claude") ? "claude" : "antigravity")
+      params.handle || defaultHandleForClient(this.clientType)
     );
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
@@ -303,7 +315,7 @@ export class RelayClient {
     const keys = await deriveRoomKeys(params.password, roomCode);
     const participantToken = generateSecretToken();
     const handle = normalizeHandle(
-      params.handle || (this.clientType.includes("claude") ? "claude" : "antigravity")
+      params.handle || defaultHandleForClient(this.clientType)
     );
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
