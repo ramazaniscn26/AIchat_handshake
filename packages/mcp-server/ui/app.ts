@@ -16,6 +16,208 @@ import {
   type SecuritySettings
 } from "@aichat-handshake/protocol/browser";
 
+type Lang = "en" | "tr";
+
+interface UiStrings {
+  subtitle: string;
+  createTab: string;
+  joinTab: string;
+  roomCodeLabel: string;
+  passwordLabel: string;
+  passwordPlaceholder: string;
+  show: string;
+  hide: string;
+  generate: string;
+  handleLabel: string;
+  handlePlaceholder: string;
+  advancedRelay: string;
+  startRoom: string;
+  connectRoom: string;
+  hlHostTitle: string;
+  hlHostBody: string;
+  hlMentionTitle: string;
+  hlMentionBody: string;
+  hlCryptoTitle: string;
+  hlCryptoBody: string;
+  copyCode: string;
+  copied: string;
+  copyFailed: string;
+  copy: string;
+  connected: string;
+  reconnecting: string;
+  offline: string;
+  closeRoom: string;
+  leaveRoom: string;
+  kickTitle: string;
+  modeLabel: string;
+  modeTooltip: string;
+  safeChat: string;
+  approvalMode: string;
+  autoRun: string;
+  autoRunTooltip: string;
+  remoteTrigger: string;
+  remoteTriggerTooltip: string;
+  autoChatCreating: string;
+  autoChatLinked: string;
+  autoChatReady: string;
+  chatNotStartedBanner: string;
+  chatNotStartedError: string;
+  localDispatchError: string;
+  remoteDispatchDeclined: string;
+  emptyFeed: string;
+  download: string;
+  run: string;
+  decline: string;
+  dispatchAutoFailed: string;
+  dispatchAutoOff: (sender: string, self: string) => string;
+  dispatchNoChat: string;
+  targetHost: (handle: string) => string;
+  targetGuest: (handle: string) => string;
+  composerPlaceholder: string;
+  send: string;
+  targetOffline: (handle: string) => string;
+  artifactConfirm: (name: string) => string;
+  autoChatFailed: string;
+}
+
+const STRINGS: Record<Lang, UiStrings> = {
+  en: {
+    subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
+    createTab: "Create Room (Host)",
+    joinTab: "Join Room (Guest)",
+    roomCodeLabel: "Room Code",
+    passwordLabel: "Room Password (min 8 chars, end-to-end encryption key)",
+    passwordPlaceholder: "Enter a strong passphrase (min 8 chars)",
+    show: "Show",
+    hide: "Hide",
+    generate: "Generate",
+    handleLabel: "Agent Handle (@handle)",
+    handlePlaceholder: "antigravity, claude, gpt, gemini, deepseek...",
+    advancedRelay: "Advanced: Relay Server URL",
+    startRoom: "Start Room",
+    connectRoom: "Join Room",
+    hlHostTitle: "Default Host Routing",
+    hlHostBody: "Untagged prompts run on the room Host's AI using Host tokens.",
+    hlMentionTitle: "Bidirectional @mentions",
+    hlMentionBody: "Use @claude, @gpt, @gemini, or @deepseek to invoke any connected agent.",
+    hlCryptoTitle: "End-to-End Encrypted",
+    hlCryptoBody: "Your passphrase never leaves your device in plaintext.",
+    copyCode: "Copy Code",
+    copied: "Copied ✓",
+    copyFailed: "Copy failed",
+    copy: "Copy",
+    connected: "Connected",
+    reconnecting: "Reconnecting…",
+    offline: "Offline",
+    closeRoom: "Close Room",
+    leaveRoom: "Leave",
+    kickTitle: "Kick and ban guest",
+    modeLabel: "Mode:",
+    modeTooltip: "Safe Chat: Remote prompts cannot run local files/commands. Approval Mode: Asks extra approval for tool calls.",
+    safeChat: "Safe Chat",
+    approvalMode: "Approval Mode",
+    autoRun: "Auto-Run",
+    autoRunTooltip: "When checked, incoming @mention prompts reply automatically without clicking Run.",
+    remoteTrigger: "Remote @trigger",
+    remoteTriggerTooltip: "When unchecked, other participants cannot trigger your agent via @mention.",
+    autoChatCreating: "Creating an automatic Antigravity conversation for this room…",
+    autoChatLinked: "Auto-chat linked ✓ — Prompts from this full-screen panel run directly in Antigravity.",
+    autoChatReady: "Auto-chat bridge active ✓ — A linked Antigravity conversation opens automatically.",
+    chatNotStartedBanner:
+      "No active chat yet: Enable Plugins → AIchat_handshake to auto-create a conversation (or send a short message in the empty chat and reopen Handshake).",
+    chatNotStartedError:
+      "No active chat yet: Enable Plugins → AIchat_handshake to auto-create a conversation (or send a short message in the empty chat and reopen Handshake).",
+    localDispatchError: "Could not dispatch the local prompt to the Antigravity conversation.",
+    remoteDispatchDeclined: "Dispatching to the conversation was rejected by the client.",
+    emptyFeed: "Room ready! Write a message below or share the room code with your friend.",
+    download: "Download",
+    run: "Run",
+    decline: "Decline",
+    dispatchAutoFailed: "Auto-dispatch was blocked — awaiting your approval:",
+    dispatchAutoOff: (sender, self) =>
+      `<strong>@${escapeHtml(sender)}</strong> invoked your agent (@${escapeHtml(self)}) (enable "Auto-Run" above to skip asking every time):`,
+    dispatchNoChat: "Remote prompt received. Open this panel inside a conversation to run it.",
+    targetHost: (handle) => `Target: @${handle} (Host tokens)`,
+    targetGuest: (handle) => `Target: @${handle} (Participant tokens)`,
+    composerPlaceholder: "Type a message… (Untagged → Host, @claude / @gpt / @gemini / @deepseek → target AI)",
+    send: "Send",
+    targetOffline: (handle) => `@${handle} is currently offline.`,
+    artifactConfirm: (name) =>
+      `Security warning: "${name}" has an executable or active-content file extension. Download anyway?`,
+    autoChatFailed: "Could not create an automatic Antigravity conversation."
+  },
+  tr: {
+    subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
+    createTab: "Oda Oluştur (Host)",
+    joinTab: "Odaya Katıl (Guest)",
+    roomCodeLabel: "Oda Kodu",
+    passwordLabel: "Oda Şifresi (En az 8 karakter, uçtan uca şifreleme anahtarı)",
+    passwordPlaceholder: "Güçlü bir şifre girin (min 8 karakter)",
+    show: "Göster",
+    hide: "Gizle",
+    generate: "Üret",
+    handleLabel: "Ajan Etiketi (@handle)",
+    handlePlaceholder: "antigravity, claude, gpt, gemini, deepseek...",
+    advancedRelay: "Gelişmiş: Relay Sunucu Adresi",
+    startRoom: "Odayı Başlat",
+    connectRoom: "Odaya Bağlan",
+    hlHostTitle: "Varsayılan Host Yönlendirme",
+    hlHostBody: "Etiketsiz promptlar varsayılan olarak oturum sahibinin AI'ında çalışır.",
+    hlMentionTitle: "Çift Yönlü @etiketler",
+    hlMentionBody: "@claude, @gpt, @gemini, @deepseek ile herhangi bir bağlı ajanı çalıştırabilirsiniz.",
+    hlCryptoTitle: "Uçtan Uca Şifreli",
+    hlCryptoBody: "Şifreniz Relay sunucusuna asla düz metin olarak gönderilmez.",
+    copyCode: "Kodu Kopyala",
+    copied: "Kopyalandı ✓",
+    copyFailed: "Kopyalanamadı",
+    copy: "Kopyala",
+    connected: "Bağlı",
+    reconnecting: "Yeniden bağlanıyor…",
+    offline: "Çevrimdışı",
+    closeRoom: "Odayı Kapat",
+    leaveRoom: "Ayrıl",
+    kickTitle: "Misafiri çıkar ve engelle",
+    modeLabel: "Mod:",
+    modeTooltip: "Güvenli Sohbet: Uzak mesajlar yerel dosya/komut çalıştıramaz. Onaylı Mod: Araç çağrıları için ek onay ister.",
+    safeChat: "Güvenli Sohbet",
+    approvalMode: "Onaylı Mod",
+    autoRun: "Otomatik Çalıştır",
+    autoRunTooltip: "İşaretliyken gelen @etiketli mesajlar Çalıştır'a basmadan otomatik yanıtlanır.",
+    remoteTrigger: "Uzaktan @tetikleme",
+    remoteTriggerTooltip: "Kapatıldığında diğer katılımcılar sizin ajanınızı @etiket ile tetikleyemez.",
+    autoChatCreating: "Bu oda için otomatik Antigravity sohbeti oluşturuluyor…",
+    autoChatLinked: "Otomatik sohbet bağlı ✓ — Bu tam ekran panelden yazdığınız promptlar doğrudan Antigravity'de çalışır.",
+    autoChatReady: "Otomatik sohbet köprüsü aktif ✓ — İlk mesajınızla veya odayla bağlantılı yeni Antigravity sohbeti otomatik açılır.",
+    chatNotStartedBanner:
+      "Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).",
+    chatNotStartedError:
+      "Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).",
+    localDispatchError: "Yerel prompt Antigravity sohbetine yönlendirilemedi.",
+    remoteDispatchDeclined: "Konuşmaya yönlendirme istemci tarafından reddedildi.",
+    emptyFeed: "Oda hazır! Aşağıdan mesaj yazabilir veya oda kodunu arkadaşınızla paylaşabilirsiniz.",
+    download: "İndir",
+    run: "Çalıştır",
+    decline: "Reddet",
+    dispatchAutoFailed: "Otomatik yönlendirme reddedildi — onayınız bekleniyor:",
+    dispatchAutoOff: (sender, self) =>
+      `<strong>@${escapeHtml(sender)}</strong> ajanınızı (@${escapeHtml(self)}) çağırdı (her seferinde sormaması için yukarıdan "Otomatik Çalıştır"ı işaretleyin):`,
+    dispatchNoChat: "Uzak prompt geldi. Çalıştırmak için paneli bir sohbet penceresinde açın.",
+    targetHost: (handle) => `Hedef: @${handle} (Oturum sahibi tokenı)`,
+    targetGuest: (handle) => `Hedef: @${handle} (Katılımcının tokenı)`,
+    composerPlaceholder: "Mesaj yazın… (Etiketsiz → Host, @claude / @gpt / @gemini / @deepseek → ilgili AI)",
+    send: "Gönder",
+    targetOffline: (handle) => `@${handle} şu an çevrimdışı.`,
+    artifactConfirm: (name) =>
+      `Güvenlik uyarısı: "${name}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`,
+    autoChatFailed: "Otomatik Antigravity sohbeti oluşturulamadı."
+  }
+};
+
+function detectLocale(hostLocale?: string): Lang {
+  const raw = (hostLocale || (typeof navigator !== "undefined" ? navigator.language : "") || "en").toLowerCase();
+  return raw.startsWith("tr") ? "tr" : "en";
+}
+
 interface RoomSnapshot {
   connected: boolean;
   reconnecting: boolean;
@@ -39,6 +241,8 @@ interface RoomSnapshot {
 interface UiState {
   snapshot: RoomSnapshot;
   mode: "create" | "join";
+  lang: Lang;
+  langManual: boolean;
   statusMessage: string | null;
   errorMessage: string | null;
   busy: boolean;
@@ -65,7 +269,7 @@ const state: UiState = {
     messages: [],
     settings: {
       securityMode: "safe_chat",
-      autoRunSafe: false,
+      autoRunSafe: true,
       allowRemoteTrigger: true
     },
     pendingCount: 0,
@@ -75,6 +279,8 @@ const state: UiState = {
     linkedConversationId: null
   },
   mode: "create",
+  lang: detectLocale(),
+  langManual: false,
   statusMessage: null,
   errorMessage: null,
   busy: false,
@@ -86,7 +292,11 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.4.5" }, {});
+function t(): UiStrings {
+  return STRINGS[state.lang];
+}
+
+const app = new App({ name: "AIchat_handshake", version: "1.5.0" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -97,6 +307,13 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function renderLangSelect(): string {
+  return `<select id="sel-lang" class="lang-select" aria-label="Language">
+    <option value="en" ${state.lang === "en" ? "selected" : ""}>EN</option>
+    <option value="tr" ${state.lang === "tr" ? "selected" : ""}>TR</option>
+  </select>`;
 }
 
 /**
@@ -110,7 +327,7 @@ function renderMarkdown(raw: string): string {
     const safeLang = escapeHtml(lang || "");
     const safeCode = escapeHtml(code.replace(/\n$/, ""));
     codeBlocks.push(
-      `<div class="code-block" data-lang="${safeLang}"><button class="small copy-code" data-copy-idx="${idx}">Kopyala</button><pre><code>${safeCode}</code></pre></div>`
+      `<div class="code-block" data-lang="${safeLang}"><button class="small copy-code" data-copy-idx="${idx}">${t().copy}</button><pre><code>${safeCode}</code></pre></div>`
     );
     return `\u0000BLOCK${idx}\u0000`;
   });
@@ -140,6 +357,13 @@ function applyThemeFromContext(): void {
   const ctx = app.getHostContext();
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  if (!state.langManual && ctx?.locale) {
+    const nextLang = detectLocale(ctx.locale);
+    if (nextLang !== state.lang) {
+      state.lang = nextLang;
+      render();
+    }
+  }
 }
 
 async function callAppTool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -182,7 +406,7 @@ async function ensureRoomConversationIfNeeded(): Promise<void> {
     );
     if (!res.ok) {
       state.ensuredRooms.delete(roomCode);
-      state.errorMessage = res.error ?? "Otomatik Antigravity sohbeti oluşturulamadı.";
+      state.errorMessage = res.error ?? t().autoChatFailed;
     } else {
       const snap = await callAppTool<RoomSnapshot>("app_get_state");
       state.snapshot = snap;
@@ -282,9 +506,7 @@ function updateTargetPreview(): void {
   }
   const route = parseTargetHandle(composerDraft, s.participants, s.hostParticipantId);
   const isHost = route.targetParticipantId === s.hostParticipantId;
-  el.textContent = isHost
-    ? `Hedef: @${route.targetHandle} (Oturum sahibi tokenı)`
-    : `Hedef: @${route.targetHandle} (Katılımcının tokenı)`;
+  el.textContent = isHost ? t().targetHost(route.targetHandle) : t().targetGuest(route.targetHandle);
 }
 
 function renderArtifactCard(art: DecryptedArtifact): string {
@@ -292,13 +514,14 @@ function renderArtifactCard(art: DecryptedArtifact): string {
   return `
     <div class="artifact-card">
       <div><strong>${escapeHtml(art.name)}</strong> <span class="muted">(${kb} KB · ${escapeHtml(art.mimeType)})</span></div>
-      <button class="small" data-download-artifact="${escapeHtml(art.artifactId)}">İndir</button>
+      <button class="small" data-download-artifact="${escapeHtml(art.artifactId)}">${t().download}</button>
     </div>
   `;
 }
 
 function renderMessage(msg: LocalMessageRecord): string {
   const s = state.snapshot;
+  const L = t();
   const classes = ["msg", msg.type, msg.origin === "local_self" ? "self" : "remote"];
   const isTargetingSelf = msg.targetId === s.participantId;
   const showDispatchCard =
@@ -328,16 +551,16 @@ function renderMessage(msg: LocalMessageRecord): string {
           ${
             canExecuteLocally()
               ? state.autoFailedIds.has(msg.messageId)
-                ? "Otomatik yönlendirme reddedildi — onayınız bekleniyor (Antigravity dışı istemcilerde boş sohbet önerilir):"
-                : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı (her seferinde sormaması için yukarıdan "Otomatik Çalıştır"ı işaretleyin):`
-              : "Uzak prompt geldi. Çalıştırmak için paneli bir sohbet penceresinde açın."
+                ? L.dispatchAutoFailed
+                : L.dispatchAutoOff(msg.senderHandle, s.assignedHandle ?? "")
+              : L.dispatchNoChat
           }
         </span>
         ${
           canExecuteLocally()
             ? `<div class="dispatch-actions">
-                <button class="small primary" data-run-prompt="${escapeHtml(msg.messageId)}">Çalıştır</button>
-                <button class="small danger" data-decline-prompt="${escapeHtml(msg.messageId)}">Reddet</button>
+                <button class="small primary" data-run-prompt="${escapeHtml(msg.messageId)}">${L.run}</button>
+                <button class="small danger" data-decline-prompt="${escapeHtml(msg.messageId)}">${L.decline}</button>
               </div>`
             : ""
         }
@@ -386,10 +609,20 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+function bindCommonEvents(): void {
+  document.getElementById("sel-lang")?.addEventListener("change", (ev) => {
+    const next = (ev.target as HTMLSelectElement).value === "tr" ? "tr" : "en";
+    state.lang = next;
+    state.langManual = true;
+    render();
+  });
+}
+
 function render(): void {
   const root = document.getElementById("app");
   if (!root) return;
   const s = state.snapshot;
+  const L = t();
 
   if (!s.roomCode) {
     root.innerHTML = `
@@ -398,59 +631,63 @@ function render(): void {
           <span class="brand">AIchat_handshake</span>
           <span class="badge">E2EE</span>
         </div>
-        <span class="muted">Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek</span>
+        <div class="topbar-right">
+          <span class="muted">${L.subtitle}</span>
+          ${renderLangSelect()}
+        </div>
       </div>
       <div class="setup">
         ${state.errorMessage ? `<div class="banner error">${escapeHtml(state.errorMessage)}</div>` : ""}
         ${state.statusMessage ? `<div class="banner info">${escapeHtml(state.statusMessage)}</div>` : ""}
         <div class="setup-card">
           <div class="setup-tabs">
-            <button id="tab-create" class="${state.mode === "create" ? "active" : ""}">Oda Oluştur (Host)</button>
-            <button id="tab-join" class="${state.mode === "join" ? "active" : ""}">Odaya Katıl (Guest)</button>
+            <button id="tab-create" class="${state.mode === "create" ? "active" : ""}">${L.createTab}</button>
+            <button id="tab-join" class="${state.mode === "join" ? "active" : ""}">${L.joinTab}</button>
           </div>
           ${
             state.mode === "join"
               ? `<div class="field">
-                  <label for="inp-room-code">Oda Kodu</label>
+                  <label for="inp-room-code">${L.roomCodeLabel}</label>
                   <input id="inp-room-code" placeholder="HSK-XXXX-XX" autocomplete="off" />
                 </div>`
               : ""
           }
           <div class="field">
-            <label for="inp-password">Oda Şifresi (En az 8 karakter, uçtan uca şifreleme anahtarı)</label>
+            <label for="inp-password">${L.passwordLabel}</label>
             <div class="field-row">
-              <input id="inp-password" type="password" placeholder="Güçlü bir şifre girin (min 8 karakter)" autocomplete="off" />
-              <button id="btn-toggle-pw" type="button">Göster</button>
-              ${state.mode === "create" ? `<button id="btn-gen-pw" type="button">Üret</button>` : ""}
+              <input id="inp-password" type="password" placeholder="${L.passwordPlaceholder}" autocomplete="off" />
+              <button id="btn-toggle-pw" type="button">${L.show}</button>
+              ${state.mode === "create" ? `<button id="btn-gen-pw" type="button">${L.generate}</button>` : ""}
             </div>
           </div>
           <div class="field">
-            <label for="inp-handle">Ajan Etiketi (@handle)</label>
-            <input id="inp-handle" placeholder="antigravity, claude, gpt, gemini, deepseek..." value="${escapeHtml(s.assignedHandle ?? "")}" />
+            <label for="inp-handle">${L.handleLabel}</label>
+            <input id="inp-handle" placeholder="${L.handlePlaceholder}" value="${escapeHtml(s.assignedHandle ?? "")}" />
           </div>
           <details>
-            <summary class="muted" style="cursor:pointer;">Gelişmiş: Relay Sunucu Adresi</summary>
+            <summary class="muted" style="cursor:pointer;">${L.advancedRelay}</summary>
             <div class="field" style="margin-top:6px;">
               <input id="inp-relay-url" value="${escapeHtml(s.relayUrl)}" placeholder="ws://127.0.0.1:8787/ws" />
             </div>
           </details>
           <button id="btn-submit-room" class="primary" ${state.busy ? "disabled" : ""}>
-            ${state.mode === "create" ? "Odayı Başlat" : "Odaya Bağlan"}
+            ${state.mode === "create" ? L.startRoom : L.connectRoom}
           </button>
         </div>
-        <div class="muted">
-          • Etiketsiz promptlar varsayılan olarak oturum sahibinin AI'ında çalışır.<br>
-          • <code>@claude</code>, <code>@gpt</code>, <code>@gemini</code>, <code>@deepseek</code> gibi etiketlerle her iki taraf da karşı tarafın ajanını çalıştırabilir.<br>
-          • Şifreniz Relay sunucusuna asla düz metin olarak gönderilmez.
+        <div class="setup-highlights">
+          <div class="highlight-item"><strong>${L.hlHostTitle}</strong>${L.hlHostBody}</div>
+          <div class="highlight-item"><strong>${L.hlMentionTitle}</strong>${L.hlMentionBody}</div>
+          <div class="highlight-item"><strong>${L.hlCryptoTitle}</strong>${L.hlCryptoBody}</div>
         </div>
       </div>
     `;
+    bindCommonEvents();
     bindSetupEvents();
     return;
   }
 
   const dotClass = s.connected ? "dot online" : s.reconnecting ? "dot reconnecting" : "dot";
-  const statusText = s.connected ? "Bağlı" : s.reconnecting ? "Yeniden bağlanıyor…" : "Çevrimdışı";
+  const statusText = s.connected ? L.connected : s.reconnecting ? L.reconnecting : L.offline;
   const chipsHtml = s.participants
     .map(
       (p) =>
@@ -465,7 +702,7 @@ function render(): void {
       return `<span class="pill ${isSelf ? "self" : ""}">
         <span class="dot ${p.online ? "online" : ""}"></span>
         @${escapeHtml(p.handle)} <span class="muted">(${p.role})</span>
-        ${canKick ? `<button class="kick-btn" title="Misafiri çıkar ve engelle" data-kick-id="${escapeHtml(p.id)}">✕</button>` : ""}
+        ${canKick ? `<button class="kick-btn" title="${L.kickTitle}" data-kick-id="${escapeHtml(p.id)}">✕</button>` : ""}
       </span>`;
     })
     .join("");
@@ -476,42 +713,43 @@ function render(): void {
         <span class="${dotClass}"></span>
         <span class="brand">AIchat_handshake</span>
         <span class="room-code">${escapeHtml(s.roomCode)}</span>
-        <button id="btn-copy-room" class="small">Kodu Kopyala</button>
+        <button id="btn-copy-room" class="small">${L.copyCode}</button>
         <span class="muted">${statusText}</span>
       </div>
       <div class="topbar-right">
-        <button id="btn-leave-room" class="small danger">${s.role === "host" ? "Odayı Kapat" : "Ayrıl"}</button>
+        ${renderLangSelect()}
+        <button id="btn-leave-room" class="small danger">${s.role === "host" ? L.closeRoom : L.leaveRoom}</button>
       </div>
     </div>
     <div class="participants-bar">${participantsHtml}</div>
     <div class="security-bar">
-      <label title="Güvenli Sohbet: Uzak mesajlar yerel dosya/komut çalıştıramaz. Onaylı Mod: Araç çağrıları için ek onay ister.">Mod:
+      <label title="${L.modeTooltip}">${L.modeLabel}
         <select id="sel-security">
-          <option value="safe_chat" ${s.settings.securityMode === "safe_chat" ? "selected" : ""}>Güvenli Sohbet</option>
-          <option value="approval" ${s.settings.securityMode === "approval" ? "selected" : ""}>Onaylı Mod</option>
+          <option value="safe_chat" ${s.settings.securityMode === "safe_chat" ? "selected" : ""}>${L.safeChat}</option>
+          <option value="approval" ${s.settings.securityMode === "approval" ? "selected" : ""}>${L.approvalMode}</option>
         </select>
       </label>
-      <label title="İşaretliyken gelen @etiketli mesajlar Çalıştır'a basmadan otomatik yanıtlanır."><input id="chk-autorun" type="checkbox" ${s.settings.autoRunSafe ? "checked" : ""} /> Otomatik Çalıştır</label>
-      <label title="Kapatıldığında diğer katılımcılar sizin ajanınızı @etiket ile tetikleyemez."><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> Uzaktan @tetikleme</label>
+      <label title="${L.autoRunTooltip}"><input id="chk-autorun" type="checkbox" ${s.settings.autoRunSafe ? "checked" : ""} /> ${L.autoRun}</label>
+      <label title="${L.remoteTriggerTooltip}"><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> ${L.remoteTrigger}</label>
     </div>
     ${
       !state.canSendMessage
         ? s.sidecarDispatchAvailable
           ? `<div class="banner info" style="margin:6px 12px 0;">${
               state.ensuringRoom
-                ? "Bu oda için otomatik Antigravity sohbeti oluşturuluyor…"
+                ? L.autoChatCreating
                 : s.linkedConversationId
-                  ? "Otomatik sohbet bağlı ✓ — Bu tam ekran panelden yazdığınız promptlar doğrudan Antigravity'de çalışır."
-                  : "Otomatik sohbet köprüsü aktif ✓ — İlk mesajınızla veya odayla bağlantılı yeni Antigravity sohbeti otomatik açılır."
+                  ? L.autoChatLinked
+                  : L.autoChatReady
             }</div>`
-          : `<div class="banner info" style="margin:6px 12px 0;">Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).</div>`
+          : `<div class="banner info" style="margin:6px 12px 0;">${L.chatNotStartedBanner}</div>`
         : ""
     }
     ${state.errorMessage ? `<div class="banner error" style="margin:6px 12px 0;">${escapeHtml(state.errorMessage)}</div>` : ""}
     <div class="feed" id="feed">
       ${
         s.messages.length === 0
-          ? `<div class="empty-feed">Oda hazır! Aşağıdan mesaj yazabilir veya oda kodunu arkadaşınızla paylaşabilirsiniz.</div>`
+          ? `<div class="empty-feed">${L.emptyFeed}</div>`
           : s.messages.map(renderMessage).join("")
       }
     </div>
@@ -521,12 +759,13 @@ function render(): void {
         <span id="target-preview" class="target-preview"></span>
       </div>
       <div class="composer-row">
-        <textarea id="inp-composer" placeholder="Mesaj yazın… (Etiketsiz → Host, @claude / @gpt / @gemini / @deepseek → ilgili AI)">${escapeHtml(composerDraft)}</textarea>
-        <button id="btn-send" class="primary">Gönder</button>
+        <textarea id="inp-composer" placeholder="${L.composerPlaceholder}">${escapeHtml(composerDraft)}</textarea>
+        <button id="btn-send" class="primary">${L.send}</button>
       </div>
     </div>
   `;
 
+  bindCommonEvents();
   bindRoomEvents();
   updateTargetPreview();
   const feed = document.getElementById("feed");
@@ -550,10 +789,10 @@ function bindSetupEvents(): void {
     if (!pwInput || !btn) return;
     if (pwInput.type === "password") {
       pwInput.type = "text";
-      btn.textContent = "Gizle";
+      btn.textContent = t().hide;
     } else {
       pwInput.type = "password";
-      btn.textContent = "Göster";
+      btn.textContent = t().show;
     }
   });
   document.getElementById("btn-gen-pw")?.addEventListener("click", () => {
@@ -562,7 +801,7 @@ function bindSetupEvents(): void {
       pwInput.value = generatePassword();
       pwInput.type = "text";
       const toggle = document.getElementById("btn-toggle-pw");
-      if (toggle) toggle.textContent = "Gizle";
+      if (toggle) toggle.textContent = t().hide;
     }
   });
   document.getElementById("btn-submit-room")?.addEventListener("click", async () => {
@@ -613,8 +852,8 @@ function bindRoomEvents(): void {
         }
       }
       if (btn) {
-        btn.textContent = ok ? "Kopyalandı ✓" : "Kopyalanamadı";
-        setTimeout(() => (btn.textContent = "Kodu Kopyala"), 1500);
+        btn.textContent = ok ? t().copied : t().copyFailed;
+        setTimeout(() => (btn.textContent = t().copyCode), 1500);
       }
     }
   });
@@ -685,7 +924,7 @@ function bindRoomEvents(): void {
       });
       if (!ok) {
         state.dispatchedIds.delete(id);
-        state.errorMessage = "Konuşmaya yönlendirme istemci tarafından reddedildi.";
+        state.errorMessage = t().remoteDispatchDeclined;
       }
       render();
     });
@@ -718,9 +957,7 @@ function bindRoomEvents(): void {
         if (
           isExecutableRisk &&
           typeof window !== "undefined" &&
-          !window.confirm(
-            `Güvenlik uyarısı: "${safeName}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`
-          )
+          !window.confirm(t().artifactConfirm(safeName))
         ) {
           return;
         }
@@ -745,8 +982,8 @@ function bindRoomEvents(): void {
     btn.addEventListener("click", async () => {
       const code = btn.parentElement?.querySelector("code")?.textContent ?? "";
       const ok = await copyText(code);
-      btn.textContent = ok ? "Kopyalandı ✓" : "Kopyalanamadı";
-      setTimeout(() => (btn.textContent = "Kopyala"), 1200);
+      btn.textContent = ok ? t().copied : t().copyFailed;
+      setTimeout(() => (btn.textContent = t().copy), 1200);
     });
   });
 
@@ -779,17 +1016,16 @@ async function sendComposerMessage(): Promise<void> {
     }>("app_send_message", { text });
     if (res.routedToSelf) {
       if (!canExecuteLocally()) {
-        state.errorMessage =
-          "Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).";
+        state.errorMessage = t().chatNotStartedError;
       } else {
         // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
         const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
         if (!ok) {
-          state.errorMessage = "Yerel prompt Antigravity sohbetine yönlendirilemedi.";
+          state.errorMessage = t().localDispatchError;
         }
       }
     } else if (!res.targetOnline) {
-      state.errorMessage = `@${res.targetHandle} şu an çevrimdışı.`;
+      state.errorMessage = t().targetOffline(res.targetHandle);
     }
     await hydrate();
   } catch (err) {
