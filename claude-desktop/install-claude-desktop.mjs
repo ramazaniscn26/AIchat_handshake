@@ -89,7 +89,7 @@ function main() {
   }
 
   config.mcpServers["aichat-handshake"] = {
-    command: "node",
+    command: process.execPath,
     args: serverArgs
   };
 

@@ -46,7 +46,7 @@ describe("desktop installers", () => {
     const merged = JSON.parse(fs.readFileSync(configPath, "utf8"));
     expect(merged.otherKey).toBe(true);
     expect(merged.mcpServers.existing).toEqual({ command: "echo", args: ["keep-me"] });
-    expect(merged.mcpServers["aichat-handshake"].command).toBe("node");
+    expect(merged.mcpServers["aichat-handshake"].command).toBe(process.execPath);
     expect(merged.mcpServers["aichat-handshake"].args).toContain("claude-desktop");
     expect(merged.mcpServers["aichat-handshake"].args).toContain("wss://relay.example.com/ws");
 
