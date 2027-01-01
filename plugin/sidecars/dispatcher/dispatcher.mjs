@@ -111,6 +111,30 @@ function runNewConversation(agentApiBin, promptText) {
   return first;
 }
 
+async function lookupLatestConversationId() {
+  const addr = (process.env.ANTIGRAVITY_LS_ADDRESS || "").trim();
+  const csrf = (process.env.ANTIGRAVITY_CSRF_TOKEN || "").trim();
+  if (!addr || !csrf) return null;
+  try {
+    const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+        "x-antigravity-csrf-token": csrf
+      },
+      body: JSON.stringify({ pageSize: 5 }),
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const id = data?.conversations?.[0]?.id;
+    return typeof id === "string" && id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function main() {
   const dataDir = parseDataDir(process.argv.slice(2));
   const queueDir = path.join(dataDir, "dispatch_queue");
@@ -165,7 +189,7 @@ function main() {
     }
   };
 
-  const handleRequest = (req) => {
+  const handleRequest = async (req) => {
     if (!req || typeof req !== "object") {
       return { ok: false, error: "Invalid request payload." };
     }
@@ -193,14 +217,18 @@ function main() {
 
       const res = runNewConversation(agentApiBin, initPrompt);
       if (res.ok) {
+        const convId = res.conversationId || (await lookupLatestConversationId());
         const now = Date.now();
         store.rooms[roomCode] = {
-          conversationId: res.conversationId || null,
+          conversationId: convId || null,
           createdAt: now,
           updatedAt: now
         };
         atomicWriteJson(roomConvsPath, store);
-        return { ok: true, conversationId: res.conversationId || null, created: true };
+        if (convId) {
+          console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} conv=${convId}`);
+        }
+        return { ok: true, conversationId: convId || null, created: true };
       }
 
       return {
@@ -214,28 +242,12 @@ function main() {
     if (req.kind === "dispatch_prompt") {
       const roomCode = typeof req.roomCode === "string" ? req.roomCode.trim().toUpperCase() : "";
       const text = typeof req.text === "string" ? req.text : "";
-      const isRemote = Boolean(req.isRemote);
       if (!text.trim()) {
         return { ok: false, conversationId: null, mode: "new", error: "Prompt text is empty." };
       }
 
-      // Remote prompts ALWAYS start a fresh isolated conversation so PreInvocation/PreToolUse arm cleanly.
-      if (isRemote) {
-        const res = runNewConversation(agentApiBin, text);
-        return {
-          ok: res.ok,
-          conversationId: res.conversationId || null,
-          mode: "new",
-          ...(res.ok
-            ? {}
-            : {
-                error: (res.stderr || res.stdout || "agentapi new-conversation failed")
-                  .trim()
-                  .slice(0, 300)
-              })
-        };
-      }
-
+      // Strictly 1 conversation per room for BOTH local and remote turns;
+      // PreInvocation/PreToolUse/Stop hooks arm and disarm per turn on remote sentinels.
       const store = loadRoomConvs();
       const existingConvId =
         ROOM_CODE_RE.test(roomCode) && typeof store.rooms[roomCode]?.conversationId === "string"
@@ -261,18 +273,21 @@ function main() {
       }
 
       const fallbackRes = runNewConversation(agentApiBin, text);
-      if (fallbackRes.ok && ROOM_CODE_RE.test(roomCode) && fallbackRes.conversationId) {
+      const convId =
+        fallbackRes.conversationId || (fallbackRes.ok ? await lookupLatestConversationId() : null);
+      if (fallbackRes.ok && ROOM_CODE_RE.test(roomCode) && convId) {
         const now = Date.now();
         store.rooms[roomCode] = {
-          conversationId: fallbackRes.conversationId,
+          conversationId: convId,
           createdAt: store.rooms[roomCode]?.createdAt ?? now,
           updatedAt: now
         };
         atomicWriteJson(roomConvsPath, store);
+        console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} conv=${convId}`);
       }
       return {
         ok: fallbackRes.ok,
-        conversationId: fallbackRes.conversationId || null,
+        conversationId: convId || null,
         mode: "new",
         ...(fallbackRes.ok
           ? {}
@@ -300,7 +315,7 @@ function main() {
   };
 
   let processing = false;
-  const processQueue = () => {
+  const processQueue = async () => {
     if (processing) return;
     processing = true;
     try {
@@ -338,7 +353,7 @@ function main() {
           continue;
         }
 
-        const result = handleRequest(req);
+        const result = await handleRequest(req);
         try {
           atomicWriteJson(path.join(resultsDir, `${reqId}.json`), { id: reqId, ...result });
         } catch {
@@ -356,17 +371,17 @@ function main() {
     }
   };
 
-  processQueue();
+  void processQueue();
 
   let watcher = null;
   try {
-    watcher = fs.watch(queueDir, () => processQueue());
+    watcher = fs.watch(queueDir, () => void processQueue());
     watcher.on("error", () => {});
   } catch {
     // Fallback interval handles polling cleanly.
   }
 
-  const pollTimer = setInterval(processQueue, POLL_INTERVAL_MS);
+  const pollTimer = setInterval(() => void processQueue(), POLL_INTERVAL_MS);
 
   const shutdown = () => {
     clearInterval(heartbeatTimer);

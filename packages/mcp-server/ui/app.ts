@@ -86,7 +86,7 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.4.1" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.4.2" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -200,18 +200,7 @@ async function dispatchToHostConversation(
   text: string,
   opts: { isRemote: boolean; messageId?: string; senderHandle?: string }
 ): Promise<boolean> {
-  // Prefer fast --model=flash sidecar dispatch for isolated remote turns when available.
-  if (opts.isRemote && state.snapshot.sidecarDispatchAvailable && opts.messageId) {
-    try {
-      const res = await callAppTool<{ ok: boolean }>("app_dispatch_prompt", {
-        messageId: opts.messageId,
-        isRemote: true
-      });
-      if (res.ok) return true;
-    } catch {
-      // Fall through to app.sendMessage when sidecar dispatch fails.
-    }
-  }
+  // Always reuse the owning conversation when attached (1 room = 1 conversation).
   if (state.canSendMessage) {
     try {
       const payload: Record<string, unknown> = {
@@ -235,9 +224,6 @@ async function dispatchToHostConversation(
           }
         ]
       };
-      if (opts.isRemote) {
-        payload._meta = { "com.google.antigravity/message": { target: "new" } };
-      }
       const res = await app.sendMessage(
         payload as Parameters<typeof app.sendMessage>[0]
       );

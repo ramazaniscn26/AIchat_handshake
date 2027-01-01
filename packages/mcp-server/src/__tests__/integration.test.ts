@@ -333,7 +333,7 @@ process.exit(1);
     expect(localRes.mode).toBe("reused");
     expect(localRes.conversationId).toBe(ensured1.conversationId);
 
-    // 4. Remote prompt ALWAYS starts a fresh isolated conversation.
+    // 4. Remote prompt ALSO reuses the room's single conversation (1 room = 1 conversation).
     const remoteRes = await requestDispatchPrompt(dataDir, {
       roomCode: "HSK-TEST-1A",
       messageId: "prm_rem1",
@@ -342,8 +342,8 @@ process.exit(1);
       text: "[AICHAT_HANDSHAKE_REMOTE_PROMPT messageId=prm_rem1 sender=@claude]\nhi"
     });
     expect(remoteRes.ok).toBe(true);
-    expect(remoteRes.mode).toBe("new");
-    expect(remoteRes.conversationId).not.toBe(ensured1.conversationId);
+    expect(remoteRes.mode).toBe("reused");
+    expect(remoteRes.conversationId).toBe(ensured1.conversationId);
 
     const calls = fs
       .readFileSync(logPath, "utf8")
@@ -351,6 +351,7 @@ process.exit(1);
       .split("\n")
       .map((line) => JSON.parse(line) as string[]);
     expect(calls.length).toBe(3);
+    expect(calls.filter((c) => c[0] === "new-conversation").length).toBe(1);
     expect(calls[0].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
     expect(calls[0][3]).toContain("İşlem başlıyor");
     expect(calls[1].slice(0, 3)).toEqual([
@@ -358,7 +359,11 @@ process.exit(1);
       "--as-user",
       "11111111-2222-3333-4444-555555555501"
     ]);
-    expect(calls[2].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
+    expect(calls[2].slice(0, 3)).toEqual([
+      "send-message",
+      "--as-user",
+      "11111111-2222-3333-4444-555555555501"
+    ]);
 
     // 5. clearRoomConversation removes room link cleanly.
     clearRoomConversation(dataDir, "HSK-TEST-1A");

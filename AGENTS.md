@@ -10,4 +10,4 @@ When a user points you to this repository and asks to install the skill:
 Never weaken security defaults:
 - Minimum room password length is `8` characters.
 - Remote relay URLs must use `wss://` (`ws://` allowed only on loopback).
-- Keep Antigravity remote turns on `safe_chat` with Live Panel `target: "new"` isolation unless the user explicitly opts into `approval`.
+- Keep Antigravity remote turns on `safe_chat` (`1 room = 1 conversation`, with per-turn `PreInvocation` / `PreToolUse` / `Stop` locks) unless the user explicitly opts into `approval`.

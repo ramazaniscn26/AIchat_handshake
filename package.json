@@ -1,6 +1,6 @@
 {
   "name": "aichat-handshake",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "type": "module",
   "description": "Multiplayer shared AI chat across any MCP-compatible AI client (Antigravity, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/DeepSeek) with E2EE, bidirectional @mention routing, SEP-1865 live panel, and engine-level security hooks.",
