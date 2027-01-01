@@ -58,7 +58,7 @@ export class StateStore {
     this.activeTurnsPath = path.join(this.dataDir, "active_remote_turn.json");
     this.defaultSettings = {
       securityMode: "safe_chat",
-      autoRunSafe: clientType === "antigravity",
+      autoRunSafe: true,
       allowRemoteTrigger: true
     };
   }

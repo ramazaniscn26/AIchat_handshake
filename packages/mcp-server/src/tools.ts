@@ -110,6 +110,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws://localhost or wss://)."),
         securityMode: z.enum(["safe_chat", "approval"]).optional()
       },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -149,6 +150,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         displayName: z.string().optional().describe("Optional display name shown in the room."),
         relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws:// or wss://).")
       },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -174,6 +176,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       inputSchema: {
         tab: z.enum(["room", "settings"]).optional()
       },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: {
         ui: {
           resourceUri: UI_RESOURCE_URI,
@@ -211,6 +214,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         waitForReply: z.boolean().optional().describe("Wait for the target AI's reply and artifacts (default false)."),
         timeoutSec: z.number().min(5).max(300).optional()
       },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -246,6 +250,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         promptMessageId: z.string().describe("The messageId returned by handshake_send_prompt."),
         timeoutSec: z.number().min(1).max(300).optional()
       },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -272,6 +277,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       inputSchema: {
         messageId: z.string().describe("The remote prompt messageId from the [AICHAT_HANDSHAKE_REMOTE_PROMPT] sentinel.")
       },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -312,6 +318,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
           .max(4)
           .optional()
       },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {
@@ -335,6 +342,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       description:
         "Inspect current AIchat_handshake connection status, participants, handles, security mode, and pending remote prompts.",
       inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async () => {
@@ -368,6 +376,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
       inputSchema: {
         closeRoom: z.boolean().optional()
       },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       _meta: { ui: { visibility: ["model", "app"] } }
     },
     async (args) => {

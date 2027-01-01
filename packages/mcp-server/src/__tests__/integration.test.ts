@@ -250,7 +250,7 @@ describe("mcp-server RelayClient integration", () => {
     expect(html).toContain("AIchat_handshake");
   });
 
-  it("maps default handles and safe autoRunSafe defaults for non-Antigravity MCP clients", () => {
+  it("maps default handles and defaults autoRunSafe to true for non-Antigravity MCP clients", () => {
     expect(defaultHandleForClient("gemini-cli")).toBe("gemini");
     expect(defaultHandleForClient("codex")).toBe("codex");
     expect(defaultHandleForClient("deepseek")).toBe("deepseek");
@@ -264,7 +264,7 @@ describe("mcp-server RelayClient integration", () => {
       const dir = makeTempDir(`hsk-store-${clientType}-`);
       tempDirs.push(dir);
       const store = new StateStore(dir, clientType);
-      expect(store.getSettings().autoRunSafe).toBe(false);
+      expect(store.getSettings().autoRunSafe).toBe(true);
     }
   });
 

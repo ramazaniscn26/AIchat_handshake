@@ -86,7 +86,7 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.4.4" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.4.5" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -329,7 +329,7 @@ function renderMessage(msg: LocalMessageRecord): string {
             canExecuteLocally()
               ? state.autoFailedIds.has(msg.messageId)
                 ? "Otomatik yönlendirme reddedildi — onayınız bekleniyor (Antigravity dışı istemcilerde boş sohbet önerilir):"
-                : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı (Antigravity dışı istemcilerde boş sohbet önerilir):`
+                : `<strong>@${escapeHtml(msg.senderHandle)}</strong> ajanınızı (@${escapeHtml(s.assignedHandle ?? "")}) çağırdı (her seferinde sormaması için yukarıdan "Otomatik Çalıştır"ı işaretleyin):`
               : "Uzak prompt geldi. Çalıştırmak için paneli bir sohbet penceresinde açın."
           }
         </span>
@@ -485,14 +485,14 @@ function render(): void {
     </div>
     <div class="participants-bar">${participantsHtml}</div>
     <div class="security-bar">
-      <label>Mod:
+      <label title="Güvenli Sohbet: Uzak mesajlar yerel dosya/komut çalıştıramaz. Onaylı Mod: Araç çağrıları için ek onay ister.">Mod:
         <select id="sel-security">
           <option value="safe_chat" ${s.settings.securityMode === "safe_chat" ? "selected" : ""}>Güvenli Sohbet</option>
           <option value="approval" ${s.settings.securityMode === "approval" ? "selected" : ""}>Onaylı Mod</option>
         </select>
       </label>
-      <label><input id="chk-autorun" type="checkbox" ${s.settings.autoRunSafe ? "checked" : ""} /> Otomatik Çalıştır</label>
-      <label><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> Uzaktan @tetikleme</label>
+      <label title="İşaretliyken gelen @etiketli mesajlar Çalıştır'a basmadan otomatik yanıtlanır."><input id="chk-autorun" type="checkbox" ${s.settings.autoRunSafe ? "checked" : ""} /> Otomatik Çalıştır</label>
+      <label title="Kapatıldığında diğer katılımcılar sizin ajanınızı @etiket ile tetikleyemez."><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> Uzaktan @tetikleme</label>
     </div>
     ${
       !state.canSendMessage
