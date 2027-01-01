@@ -55,7 +55,7 @@ describe("Antigravity engine-level security hooks", () => {
       })
     );
 
-    // Non-remote local prompt must NOT arm.
+    // Non-remote local prompt (including LOCAL_PROMPT envelope) must NOT arm.
     const localArm = runHook(
       "remote-turn-arm.mjs",
       {
@@ -66,6 +66,24 @@ describe("Antigravity engine-level security hooks", () => {
       dataDir
     );
     expect(localArm).toEqual({});
+
+    const localEnvelopeArm = runHook(
+      "remote-turn-arm.mjs",
+      {
+        conversationId: "conv-local-panel",
+        invocationNum: 0,
+        lastUserInput: "[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_abc]\n10 a kadar say"
+      },
+      dataDir
+    );
+    expect(localEnvelopeArm).toEqual({});
+    expect(
+      runHook(
+        "remote-turn-guard.mjs",
+        { conversationId: "conv-local-panel", toolCall: { name: "run_command", args: {} } },
+        dataDir
+      ).decision
+    ).toBe("allow");
 
     // Fake sentinel without pending record must NOT arm.
     const fakeArm = runHook(

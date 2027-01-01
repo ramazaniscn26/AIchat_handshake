@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables
 } from "@modelcontextprotocol/ext-apps";
 import {
+  formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
   parseTargetHandle,
   type DecryptedArtifact,
@@ -167,7 +168,12 @@ async function dispatchToHostConversation(
                   senderHandle: opts.senderHandle,
                   text
                 })
-              : text
+              : opts.messageId
+                ? formatLocalPromptEnvelope({
+                    messageId: opts.messageId,
+                    text
+                  })
+                : text
         }
       ]
     };
@@ -632,8 +638,8 @@ async function sendComposerMessage(): Promise<void> {
       targetHandle: string;
     }>("app_send_message", { text });
     if (res.routedToSelf) {
-      // Local self-routed panel prompt: dispatch WITHOUT remote sentinel or tool lock.
-      await dispatchToHostConversation(text, { isRemote: false });
+      // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
+      await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
     } else if (!res.targetOnline) {
       state.errorMessage = `@${res.targetHandle} şu an çevrimdışı.`;
     }

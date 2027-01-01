@@ -6,6 +6,7 @@ import {
   decryptEnvelopePayload,
   deriveRoomKeys,
   encryptEnvelopePayload,
+  formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
   generateRoomCode,
   generateSecretToken,
@@ -202,5 +203,13 @@ describe("protocol routing", () => {
       senderHandle: "claude"
     });
     expect(parseRemotePromptSentinel("normal user message")).toBeNull();
+
+    const localFormatted = formatLocalPromptEnvelope({
+      messageId: "prm_456",
+      text: "10 a kadar say"
+    });
+    expect(localFormatted).toContain("[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_456]");
+    expect(localFormatted).toContain('handshake_publish_reply({ promptMessageId: "prm_456"');
+    expect(parseRemotePromptSentinel(localFormatted)).toBeNull();
   });
 });
