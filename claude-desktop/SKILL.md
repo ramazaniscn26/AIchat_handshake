@@ -29,13 +29,15 @@ Use the `aichat-handshake` MCP tools to join a password-paired, end-to-end encry
 
 ## Instant Commands & Natural-Language Triggers
 
-| User Says (TR / EN) or MCP Prompt | Immediate Action |
+| User Says (EN or equivalent in any language) or MCP Prompt | Immediate Action |
 | :--- | :--- |
-| **"Handshake aç"** / **`open-panel`** | Immediately call `handshake_open_panel({})` (also available in Claude Desktop under **`+` → `aichat-handshake` → `open-panel`** with zero arguments). |
-| **"AIchat handshake'de oda aç"** / **"Oda aç"** / `create-room` | Do **NOT** ask for a password first. Immediately call `handshake_create_room({ handle: "claude" })` (pass `password` only if user gave one) **and** `handshake_open_panel({})`, then display the room code, generated password, and friend invite. |
-| **"HSK-XXXX-XX `<şifre>` ile katıl"** / **"Kod ... Şifre ... bağlan"** / `join-room` | Immediately call `handshake_join_room({ roomCode, password, handle: "claude" })` **and** `handshake_open_panel({})`, then confirm connected participants. |
-| **"Oda durumu"** / `room-status` | Call `handshake_room_status({})`. |
-| **"Odayı kapat / ayrıl"** / `close-room` | Call `handshake_leave_room({ closeRoom: true })`. |
+| **"Open Handshake"** / **`open-panel`** | Immediately call `handshake_open_panel({})` (also available in Claude Desktop under **`+` → `aichat-handshake` → `open-panel`** with zero arguments). |
+| **"Create an AIchat_handshake room"** / **`create-room`** | Do **NOT** ask for a password first. Immediately call `handshake_create_room({ handle: "claude" })` (pass `password` only if user gave one) **and** `handshake_open_panel({})`, then display the room code, generated password, and friend invite. |
+| **"Join room HSK-XXXX-XX with password `<password>`"** / **`join-room`** | Immediately call `handshake_join_room({ roomCode, password, handle: "claude" })` **and** `handshake_open_panel({})`, then confirm connected participants. |
+| **"Room status"** / **`room-status`** | Call `handshake_room_status({})`. |
+| **"Close room"** / **"Leave room"** / **`close-room`** | Call `handshake_leave_room({ closeRoom: true })`. |
+
+*(Equivalent phrasing in other languages — e.g., Turkish `"oda aç"`, `"odaya katıl"`, `"oda durumu"`, `"odayı kapat"` — maps to the same actions.)*
 
 ## Quick Commands
 

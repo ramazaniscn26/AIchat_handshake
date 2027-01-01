@@ -5,4 +5,4 @@
 - **1-step panel replies:** When a message starts with `[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=<id>]`, do not call `handshake_send_prompt` or `handshake_room_status` — answer directly and call `handshake_publish_reply({ promptMessageId: "<id>", text })` in one step. When a message starts with `[AICHAT_HANDSHAKE_REMOTE_PROMPT messageId=<id> ...]`, the `PreToolUse` lock is already armed; publish safely in one step via `handshake_publish_reply` (call `handshake_begin_remote_turn` only if prompt text is missing).
 - **No duplicate work:** When forwarding via `handshake_send_prompt` returns `routedToSelf: false`, do not solve the prompt locally — return the remote AI's reply verbatim.
 - **No automatic disk writes:** Share generated files strictly as encrypted `artifacts` in `handshake_publish_reply`.
-- **Room init confirmation:** When a message starts with `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=<code>]`, do not call any tools — reply with `"İşlem başlıyor — Oda <code> hazır."`.
+- **Room init confirmation:** When a message starts with `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=<code>]`, do not call any tools — reply with `"Session started — Room <code> ready."`.

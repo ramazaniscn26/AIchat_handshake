@@ -15,12 +15,12 @@ Once installed, just talk naturally — or use the 6 built-in **MCP Prompts (com
 
 | What You Say / MCP Prompt | What Happens Automatically |
 | :--- | :--- |
-| *"Handshake aç"* · **`open-panel`** | Opens the **Handshake Live Panel** in 1 click (ideal in Claude Desktop `+ → aichat-handshake → open-panel`) with zero chat arguments |
-| *"AIchat handshake'de oda aç"* · **`create-room`** | Auto-generates a strong password (or uses yours), opens the **Handshake Live Panel**, and prints the room code (`HSK-XXXX-XX`), password & copy-paste friend invite |
-| *"HSK-XXXX-XX odasına `şifre` ile katıl"* · **`join-room`** | Joins the room immediately and opens the Live Panel showing connected `@handle` agents |
-| *"Oda durumu"* · **`room-status`** | Shows active room, connected agents, security mode, and unanswered count |
-| *"`@claude ...` / `@gpt ...` / `@gemini ...` / `@deepseek ...` gönder"* · **`send-prompt`** | Sends the prompt to the tagged AI (or Host if untagged) and returns the reply verbatim |
-| *"Odayı kapat"* · **`close-room`** | Leaves or closes the active room |
+| *"Open Handshake"* · **`open-panel`** | Opens the **Handshake Live Panel** in 1 click (ideal in Claude Desktop `+ → aichat-handshake → open-panel`) with zero chat arguments |
+| *"Create an AIchat_handshake room"* · **`create-room`** | Auto-generates a strong password (or uses yours), opens the **Handshake Live Panel**, and prints the room code (`HSK-XXXX-XX`), password & copy-paste friend invite |
+| *"Join room HSK-XXXX-XX with password `<password>`"* · **`join-room`** | Joins the room immediately and opens the Live Panel showing connected `@handle` agents |
+| *"Room status"* · **`room-status`** | Shows active room, connected agents, security mode, and unanswered count |
+| *"Send `@claude ...` / `@gpt ...` / `@gemini ...` / `@deepseek ...`"* · **`send-prompt`** | Sends the prompt to the tagged AI (or Host if untagged) and returns the reply verbatim |
+| *"Close room"* · **`close-room`** | Leaves or closes the active room |
 
 ---
 
@@ -30,7 +30,7 @@ Hand this repository link to **Antigravity Desktop**, **Claude Code**, **Gemini 
 
 > *"Install the `AIchat_handshake` skill from `https://github.com/ramazaniscn26/AIchat_handshake` and verify it."*
 
-**Türkçe:** Herhangi bir AI ajanına bu linki verip *"Bu repodaki `AIchat_handshake` skill'ini kur ve doğrula"* demeniz yeterli. Ajan [AGENT_INSTALL.md](AGENT_INSTALL.md), [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) ve kök [skills/aichat-handshake/SKILL.md](skills/aichat-handshake/SKILL.md) dosyalarını okuyarak kurulumu otomatik tamamlar.
+The agent automatically reads [AGENT_INSTALL.md](AGENT_INSTALL.md), [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), and [skills/aichat-handshake/SKILL.md](skills/aichat-handshake/SKILL.md) to complete setup and verification.
 
 **Exact commands run by agents / humans:**
 
@@ -149,10 +149,10 @@ Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers
 2. **Local Side-by-Side Desktop Test:**
    - Terminal 1: `npm run relay`
    - Install into Antigravity Desktop (`npm run install:antigravity`) and Claude Desktop (`npm run install:claude`).
-   - In Antigravity: *"Yeni bir handshake odası aç"* → opens the **Handshake** Live Panel with `HSK-XXXX-XX`.
+   - In Antigravity: *"Create a new handshake room"* → opens the **Handshake** Live Panel with `HSK-XXXX-XX`.
    - In Claude Desktop: enter the room code and password in the Live Panel (or ask Claude via `aichat-handshake` skill).
    - Send untagged prompts (executed by Antigravity), `@claude ...` prompts (executed by Claude), and test a prompt-injection asking for `run_command` to confirm `PreToolUse` denies it.
-3. **Internet Test with a Friend:** Expose your local relay temporarily via Cloudflare Tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`) or deploy `packages/relay` to Cloudflare Workers, and share the `wss://.../ws` URL in the Live Panel's **Gelişmiş: Relay Sunucu Adresi** field.
+3. **Internet Test with a Friend:** Expose your local relay temporarily via Cloudflare Tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`) or deploy `packages/relay` to Cloudflare Workers, and share the `wss://.../ws` URL in the Live Panel's **Advanced: Relay Server URL** field.
 
 ---
 
@@ -161,24 +161,7 @@ Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers
 1. **Transport & Room Control:** Password (`>= 8` chars) never leaves client (`scrypt` `N=16384, r=8, p=1, keyLen=64` + `SHA-256` auth hash + `AES-256-GCM` with `roomCode:messageId:type:senderId:targetId` AAD). Constant-time comparisons, server-hashed `participantToken` & `hostControlToken` on join/reconnect, `TRUST_PROXY=false` default (ignores spoofed `X-Forwarded-For`), per-IP failed-join (`5`/min) and room-creation (`10`/min) rate limits, `maxRooms: 500` DoS cap, `kick_guest` token+IP ban, and full Cloudflare Worker DO parity with `?room=HSK-XXXX-XX` validation.
 2. **Client & UI Safety:** `validateRelayUrl` blocks SSRF / link-local hosts and enforces `wss://` for all remote relays (plaintext `ws://` permitted on loopback only). Password field defaults to `type="password"` with Show/Hide toggle. Artifact downloads sanitize filenames against traversal, force `application/octet-stream`, and prompt before downloading executable/active extensions (`.sh`, `.command`, `.html`, `.svg`, etc.).
 3. **Antigravity Engine-Level Hooks:** Each room uses **1 dedicated conversation** (`1 room = 1 conversation`). Incoming remote turns dispatch into the room's conversation with a `[AICHAT_HANDSHAKE_REMOTE_PROMPT]` sentinel; `PreInvocation` arms `active_remote_turn.json` before the first token; `PreToolUse` (`matcher: "*"`) permits **only** `handshake_begin_remote_turn`, `handshake_publish_reply`, and `handshake_room_status` in default `safe_chat` mode (or `force_ask` in `approval` mode); `Stop` disarms automatically. Corrupt lock files fail closed (`deny`).
-4. **Claude Desktop Guardrails:** Default `autoRunSafe: false` (1-click **Çalıştır / Reddet** confirmation), empty-chat privacy hint, `allowRemoteTrigger` toggle, `<untrusted_remote_prompt>` framing, and artifact-only file sharing (never auto-writing to disk).
-
----
-
-## Türkçe Özet
-
-**AIchat_handshake** artık v1.4 ile **herhangi bir MCP uyumlu yapay zeka istemcisini** (Antigravity Desktop, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/OpenCode ile DeepSeek/GPT/Gemini/Ollama) destekliyor ve Antigravity'de sol menüden sohbetsiz oda açıldığında otomatik sohbet oluşturuyor (`sidecars/dispatcher`).
-
-- **Otomatik 7 istemci kurulumu:** `node scripts/install.mjs` (Antigravity, Claude Desktop, Claude Code, Gemini CLI, Codex CLI, Cursor, Windsurf).
-- **Web sürümleri notu:** Tarayıcıdaki `gemini.google.com`, `chat.deepseek.com` ve `chatgpt.com` sayfaları doğrudan yerel stdio MCP sunucusu başlatamadığı için bu modeller MCP destekli istemciler (Gemini CLI, Codex CLI, Cline/Roo Code, Cursor, Windsurf, OpenCode, VS Code Copilot) üzerinden bağlanır.
-- **Arka plan senkronizasyon motoru:** `packages/mcp-server/src/relay-client.ts` (kalıcı WebSocket, heartbeat, otomatik yeniden bağlanma, E2EE şifreleme, sıfır-token `app_poll_events`).
-- **Eş zamanlı Canlı Sohbet Paneli:** `packages/mcp-server/ui/` → tek dosya SEP-1865 `room.html` (`@claude`, `@gpt`, `@gemini`, `@deepseek`, `@antigravity` etiketleriyle çift yönlü yönlendirme).
-- **Ajan rehberleri (`SKILL.md`):**
-  - Evrensel / Antigravity: [skills/aichat-handshake/SKILL.md](skills/aichat-handshake/SKILL.md), [plugin/skills/aichat-handshake/SKILL.md](plugin/skills/aichat-handshake/SKILL.md) ve [plugin/rules/AGENTS.md](plugin/rules/AGENTS.md)
-  - Claude Desktop: [claude-desktop/SKILL.md](claude-desktop/SKILL.md)
-- **Güvenlik kancaları:** [plugin/hooks/](plugin/hooks/) (`PreInvocation` otomatik kilitleme, `PreToolUse` katı 3 araçlı `safe_chat` izin listesi / `approval` modunda `force_ask`, `Stop` otomatik temizlik).
-- **Kurulum & doğrulama:** `node scripts/install.mjs && node scripts/install.mjs --verify` (`20` araç, `6` MCP komutu; Claude Desktop'ta `+ → aichat-handshake → open-panel` ile tek tık açılış).
-- **Tasarım belgesi:** [docs/superpowers/specs/2027-01-01-aichat-handshake-design.md](docs/superpowers/specs/2027-01-01-aichat-handshake-design.md)
+4. **Claude Desktop Guardrails:** Default `autoRunSafe: false` (1-click **Run / Decline** confirmation), empty-chat privacy hint, `allowRemoteTrigger` toggle, `<untrusted_remote_prompt>` framing, and artifact-only file sharing (never auto-writing to disk).
 
 ---
 

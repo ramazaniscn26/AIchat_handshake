@@ -212,7 +212,7 @@ function main() {
 
       const initPrompt = [
         `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=${roomCode}]`,
-        `İşlem başlıyor — AIchat_handshake oda ${roomCode} (@${handle}) bu sohbete bağlandı. Hiçbir araç çağırma; yalnızca "İşlem başlıyor — Oda ${roomCode} hazır." yaz.`
+        `Session starting — AIchat_handshake room ${roomCode} (@${handle}) is linked to this conversation. Do not call any tools; reply concisely with: "Session started — Room ${roomCode} ready."`
       ].join("\n");
 
       const res = runNewConversation(agentApiBin, initPrompt);
@@ -259,7 +259,6 @@ function main() {
           "send-message",
           "--as-user",
           existingConvId,
-          "--",
           text
         ]);
         if (!sendRes.ok) {

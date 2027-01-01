@@ -353,17 +353,19 @@ process.exit(1);
     expect(calls.length).toBe(3);
     expect(calls.filter((c) => c[0] === "new-conversation").length).toBe(1);
     expect(calls[0].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
-    expect(calls[0][3]).toContain("İşlem başlıyor");
+    expect(calls[0][3]).toContain("Session starting");
     expect(calls[1].slice(0, 3)).toEqual([
       "send-message",
       "--as-user",
       "11111111-2222-3333-4444-555555555501"
     ]);
+    expect(calls[1][3].startsWith("[AICHAT_HANDSHAKE_LOCAL_PROMPT")).toBe(true);
     expect(calls[2].slice(0, 3)).toEqual([
       "send-message",
       "--as-user",
       "11111111-2222-3333-4444-555555555501"
     ]);
+    expect(calls[2][3].startsWith("[AICHAT_HANDSHAKE_REMOTE_PROMPT")).toBe(true);
 
     // 5. clearRoomConversation removes room link cleanly.
     clearRoomConversation(dataDir, "HSK-TEST-1A");

@@ -1,13 +1,13 @@
 {
   "name": "aichat-handshake",
   "displayName": "AIchat_handshake",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "Multiplayer shared AI chat across any MCP-compatible AI client — Antigravity, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, and Cline/DeepSeek — with room codes, live sync, bidirectional @mention routing, and E2EE.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Yeni bir AIchat_handshake odası aç ve Handshake panelini başlat",
-    "Arkadaşımın verdiği oda kodu ve şifreyle Handshake odasına katıl",
-    "Aktif Handshake odasının durumunu ve bağlı ajanları göster"
+    "Create a new AIchat_handshake room and open the Live Panel",
+    "Join a friend's AIchat_handshake room with a room code and password",
+    "Show active AIchat_handshake room status and connected agents"
   ],
   "author": {
     "name": "Ramazanİşçen",
