@@ -90,6 +90,8 @@ body {
   border-radius: 6px;
   background: var(--bg-ter);
   border: 1px solid var(--border);
+  user-select: all;
+  cursor: pointer;
 }
 
 .participants-bar {

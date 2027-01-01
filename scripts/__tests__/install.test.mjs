@@ -102,7 +102,8 @@ describe("universal auto-installer (scripts/install.mjs)", () => {
     expect(res.status).toBe(0);
     const report = JSON.parse(res.stdout);
     expect(report.ok).toBe(true);
-    expect(report.totalTools).toBe(17);
+    expect(report.totalTools).toBe(18);
+    expect(report.totalPrompts).toBe(5);
     expect(report.uiMimeType).toBe("text/html;profile=mcp-app");
     expect(report.stderr).toBe("");
   });

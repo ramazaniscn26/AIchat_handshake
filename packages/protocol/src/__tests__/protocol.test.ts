@@ -9,6 +9,7 @@ import {
   formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
   generateRoomCode,
+  generateRoomPassword,
   generateSecretToken,
   normalizeHandle,
   parseRemotePromptSentinel,
@@ -24,6 +25,11 @@ describe("protocol crypto", () => {
       const code = generateRoomCode();
       expect(code).toMatch(ROOM_CODE_REGEX);
     }
+    const pw1 = generateRoomPassword();
+    const pw2 = generateRoomPassword();
+    expect(pw1).toMatch(/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/);
+    expect(pw1.length).toBeGreaterThanOrEqual(12);
+    expect(pw1).not.toBe(pw2);
   });
 
   it("derives deterministic scrypt keys isolated by roomCode", async () => {

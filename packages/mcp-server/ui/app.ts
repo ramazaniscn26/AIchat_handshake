@@ -539,7 +539,15 @@ function bindRoomEvents(): void {
   document.getElementById("btn-copy-room")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement | null;
     if (state.snapshot.roomCode) {
-      const ok = await copyText(state.snapshot.roomCode);
+      let ok = await copyText(state.snapshot.roomCode);
+      if (!ok) {
+        try {
+          const res = await callAppTool<{ copied: boolean }>("app_copy_room_code", {});
+          ok = Boolean(res.copied);
+        } catch {
+          ok = false;
+        }
+      }
       if (btn) {
         btn.textContent = ok ? "Kopyalandı ✓" : "Kopyalanamadı";
         setTimeout(() => (btn.textContent = "Kodu Kopyala"), 1500);

@@ -25,6 +25,16 @@ If `handshake_create_room` / `handshake_open_panel` are **not** available in you
    `node scripts/install.mjs && node scripts/install.mjs --verify`
 3. Ask the user to reload/restart their desktop client (or MCP Servers) if needed.
 
+## Instant Commands & Natural-Language Triggers
+
+| User Says (TR / EN) or MCP Prompt | Immediate Action |
+| :--- | :--- |
+| **"AIchat handshake'de oda aç"** / **"Handshake odası aç"** / `/create-room` | Do **NOT** ask for a password first. Immediately call `handshake_create_room({ handle: "antigravity" })` (pass `password` only if the user gave one) **and** `handshake_open_panel({})`. Show the room code (`HSK-XXXX-XX`), generated password, relay URL, and a copy-paste invite sentence for their friend. |
+| **"HSK-XXXX-XX odasına `<şifre>` ile katıl"** / **"Kod: ... Şifre: ... bağlan"** / `/join-room` | Immediately call `handshake_join_room({ roomCode, password })` **and** `handshake_open_panel({})`, then list the connected `@handle` participants. |
+| **"Oda durumu"** / **"Kim bağlı?"** / `/room-status` | Call `handshake_room_status({})` and summarize concisely. |
+| **"`@claude ...` gönder"** / `/send-prompt` | Call `handshake_send_prompt({ text, waitForReply: true })` and return the remote reply verbatim. |
+| **"Odayı kapat / ayrıl"** / `/close-room` | Call `handshake_leave_room({ closeRoom: true })`. |
+
 ## Core Rules
 
 1. **Symmetric Bidirectional `@mention` Routing:**

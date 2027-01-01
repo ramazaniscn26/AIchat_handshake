@@ -1,6 +1,6 @@
 {
   "name": "aichat-handshake",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Multiplayer shared AI chat across Antigravity Desktop, Claude Desktop, Claude Code & Cursor — join with a room code and password, sync responses & artifacts live, route bidirectionally with @claude / @antigravity, end-to-end encrypted.",
   "author": {
     "name": "Ramazanİşçen",

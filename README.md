@@ -9,6 +9,20 @@
 
 ---
 
+## Everyday Commands (Natural Language & MCP Slash Commands)
+
+Once installed, just talk naturally — or use the 5 built-in **MCP Prompts (commands)**:
+
+| What You Say / MCP Prompt | What Happens Automatically |
+| :--- | :--- |
+| *"AIchat handshake'de oda aç"* · **`create-room`** | Auto-generates a strong password (or uses yours), opens the **Handshake Live Panel**, and prints the room code (`HSK-XXXX-XX`), password & copy-paste friend invite |
+| *"HSK-XXXX-XX odasına `şifre` ile katıl"* · **`join-room`** | Joins the room immediately and opens the Live Panel showing connected `@handle` agents |
+| *"Oda durumu"* · **`room-status`** | Shows active room, connected agents, security mode, and unanswered count |
+| *"`@claude ...` gönder"* · **`send-prompt`** | Sends the prompt to the tagged AI (or Host if untagged) and returns the reply verbatim |
+| *"Odayı kapat"* · **`close-room`** | Leaves or closes the active room |
+
+---
+
 ## Install with Your AI Agent (1 Step — Copy-Paste)
 
 Hand this repository link to **Antigravity Desktop**, **Claude Code**, **Cursor**, or **Codex** and say:
@@ -23,7 +37,7 @@ Hand this repository link to **Antigravity Desktop**, **Claude Code**, **Cursor*
 git clone https://github.com/ramazaniscn26/AIchat_handshake.git
 cd AIchat_handshake
 node scripts/install.mjs          # auto-detects Antigravity, Claude Desktop, Claude Code & Cursor
-node scripts/install.mjs --verify # verifies stdio MCP server (17 tools + live UI resource)
+node scripts/install.mjs --verify # verifies stdio MCP server (18 tools + 5 commands + live UI resource)
 ```
 
 | Client | Auto-Installed Files |
@@ -51,7 +65,7 @@ node scripts/install.mjs --verify # verifies stdio MCP server (17 tools + live U
 
 1. **`packages/protocol`** — Shared TypeScript protocol, Crockford Base32 room codes (`HSK-XXXX-XX`), E2EE crypto (`scrypt` + `AES-256-GCM` with room/message/type AAD), and bidirectional `@<handle>` routing (code-block/email/unknown-token safe).
 2. **`packages/relay`** — E2EE WebSocket relay (Node.js server + `Dockerfile` + Cloudflare Workers/Durable Objects adapter with `<= 96 KB` chunked storage). Zero plaintext stored on relay; constant-time auth checks; per-IP rate limiting (`5`/min); `participantToken` reconnect; `kick_guest` session/IP ban; paginated `fetch_history`.
-3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **8 app-only tools** (**0 LLM tokens**), and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
+3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), OS clipboard room-code copy fallback (`app_copy_room_code`), origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **9 app-only tools** (**0 LLM tokens**), **5 MCP Prompt commands**, and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
 4. **`plugin/`** — Self-contained Antigravity Desktop Plugin (`plugin.json`, `mcp_config.json`, root `hooks.json`, dependency-free `PreInvocation` / `PreToolUse` / `Stop` security hooks, `rules/AGENTS.md`, and `skills/aichat-handshake/SKILL.md`).
 5. **`claude-desktop/`** — Safe backup-and-merge Claude Desktop installer (`install-claude-desktop.mjs`) for macOS & Windows plus `claude-desktop/SKILL.md`.
 

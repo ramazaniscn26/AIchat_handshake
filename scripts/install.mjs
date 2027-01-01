@@ -333,8 +333,11 @@ async function runVerify() {
     const toolsRes = await waitId(2);
     send({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://aichat-handshake/room.html" } });
     const resRead = await waitId(3);
+    send({ jsonrpc: "2.0", id: 4, method: "prompts/list" });
+    const promptsRes = await waitId(4);
 
     const tools = toolsRes?.result?.tools ?? [];
+    const prompts = promptsRes?.result?.prompts ?? [];
     const modelVisible = tools.filter((t) => !t._meta?.ui?.visibility || t._meta.ui.visibility.includes("model")).length;
     const appOnly = tools.filter((t) => Array.isArray(t._meta?.ui?.visibility) && t._meta.ui.visibility.length === 1 && t._meta.ui.visibility[0] === "app").length;
     const uiContent = resRead?.result?.contents?.[0];
@@ -342,7 +345,8 @@ async function runVerify() {
 
     const ok =
       Boolean(init?.result?.serverInfo?.name === "aichat-handshake") &&
-      tools.length >= 17 &&
+      tools.length >= 18 &&
+      prompts.length >= 5 &&
       uiContent?.mimeType === "text/html;profile=mcp-app" &&
       uiBytes > 1000 &&
       stderr.trim() === "";
@@ -353,6 +357,8 @@ async function runVerify() {
       totalTools: tools.length,
       modelVisibleCount: modelVisible,
       appOnlyCount: appOnly,
+      totalPrompts: prompts.length,
+      prompts: prompts.map((p) => p.name),
       uiMimeType: uiContent?.mimeType ?? null,
       uiBytes,
       stderr: stderr.trim()
@@ -377,7 +383,7 @@ async function main() {
     if (args.json) {
       console.log(JSON.stringify(report, null, 2));
     } else if (report.ok) {
-      console.log(`Verification PASSED: ${report.totalTools} tools (${report.modelVisibleCount} model, ${report.appOnlyCount} app-only), UI ${report.uiMimeType} (${(report.uiBytes / 1024).toFixed(1)} KB).`);
+      console.log(`Verification PASSED: ${report.totalTools} tools (${report.modelVisibleCount} model, ${report.appOnlyCount} app-only), ${report.totalPrompts} commands (${report.prompts.join(", ")}), UI ${report.uiMimeType} (${(report.uiBytes / 1024).toFixed(1)} KB).`);
     } else {
       console.error("Verification FAILED:", report);
     }

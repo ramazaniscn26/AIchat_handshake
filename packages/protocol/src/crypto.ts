@@ -29,6 +29,16 @@ export function generateSecretToken(bytes = 32): string {
 }
 
 /**
+ * Generate a readable, strong CSPRNG room passphrase (`xxxx-xxxx-xxxx`, 14 chars).
+ */
+export function generateRoomPassword(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = randomBytes(12);
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+/**
  * Compute SHA-256 hex digest of UTF-8 string or raw bytes.
  */
 export function sha256Hex(input: string | Uint8Array): string {
