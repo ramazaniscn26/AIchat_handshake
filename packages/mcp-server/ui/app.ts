@@ -16,7 +16,8 @@ import {
   type SecuritySettings
 } from "@aichat-handshake/protocol/browser";
 
-type Lang = "en" | "tr";
+type Lang = "en" | "tr" | "de" | "es" | "fr";
+type LangPreference = "auto" | Lang;
 
 interface UiStrings {
   subtitle: string;
@@ -210,12 +211,211 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Güvenlik uyarısı: "${name}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`,
     autoChatFailed: "Otomatik Antigravity sohbeti oluşturulamadı."
+  },
+  de: {
+    subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
+    createTab: "Raum erstellen (Host)",
+    joinTab: "Raum beitreten (Gast)",
+    roomCodeLabel: "Raumcode",
+    passwordLabel: "Raumpasswort (mind. 8 Zeichen, Ende-zu-Ende-Schlüssel)",
+    passwordPlaceholder: "Starkes Passwort eingeben (mind. 8 Zeichen)",
+    show: "Zeigen",
+    hide: "Verbergen",
+    generate: "Erzeugen",
+    handleLabel: "Agent-Handle (@handle)",
+    handlePlaceholder: "antigravity, claude, gpt, gemini, deepseek...",
+    advancedRelay: "Erweitert: Relay-Server-URL",
+    startRoom: "Raum starten",
+    connectRoom: "Raum beitreten",
+    hlHostTitle: "Standard-Host-Routing",
+    hlHostBody: "Prompts ohne @Tag laufen auf der KI des Hosts (Host-Tokens).",
+    hlMentionTitle: "Bidirektionale @mentions",
+    hlMentionBody: "Nutze @claude, @gpt, @gemini oder @deepseek für jeden verbundenen Agenten.",
+    hlCryptoTitle: "Ende-zu-Ende-verschlüsselt",
+    hlCryptoBody: "Dein Passwort verlässt dein Gerät niemals im Klartext.",
+    copyCode: "Code kopieren",
+    copied: "Kopiert ✓",
+    copyFailed: "Kopieren fehlgeschlagen",
+    copy: "Kopieren",
+    connected: "Verbunden",
+    reconnecting: "Verbinde neu…",
+    offline: "Offline",
+    closeRoom: "Raum schließen",
+    leaveRoom: "Verlassen",
+    kickTitle: "Gast entfernen und sperren",
+    modeLabel: "Modus:",
+    modeTooltip: "Sicherer Chat: Entfernte Prompts dürfen keine lokalen Dateien/Befehle ausführen. Freigabemodus: Fordert zusätzliche Bestätigung.",
+    safeChat: "Sicherer Chat",
+    approvalMode: "Freigabemodus",
+    autoRun: "Auto-Ausführen",
+    autoRunTooltip: "Wenn aktiv, werden eingehende @mention-Prompts ohne Klick auf Ausführen beantwortet.",
+    remoteTrigger: "Remote-@Trigger",
+    remoteTriggerTooltip: "Wenn deaktiviert, können andere deinen Agenten nicht per @mention auslösen.",
+    autoChatCreating: "Automatischer Antigravity-Chat für diesen Raum wird erstellt…",
+    autoChatLinked: "Auto-Chat verbunden ✓ — Prompts aus diesem Vollbild-Panel laufen direkt in Antigravity.",
+    autoChatReady: "Auto-Chat-Brücke aktiv ✓ — Ein verknüpfter Antigravity-Chat öffnet automatisch.",
+    chatNotStartedBanner:
+      "Noch kein aktiver Chat: Aktiviere Plugins → AIchat_handshake für automatische Chat-Erstellung (oder sende eine kurze Nachricht im leeren Chat).",
+    chatNotStartedError:
+      "Noch kein aktiver Chat: Aktiviere Plugins → AIchat_handshake für automatische Chat-Erstellung (oder sende eine kurze Nachricht im leeren Chat).",
+    localDispatchError: "Lokaler Prompt konnte nicht an den Antigravity-Chat übergeben werden.",
+    remoteDispatchDeclined: "Die Übergabe an den Chat wurde vom Client abgelehnt.",
+    emptyFeed: "Raum bereit! Schreibe unten eine Nachricht oder teile den Raumcode.",
+    download: "Herunterladen",
+    run: "Ausführen",
+    decline: "Ablehnen",
+    dispatchAutoFailed: "Auto-Übergabe blockiert — warte auf deine Freigabe:",
+    dispatchAutoOff: (sender, self) =>
+      `<strong>@${escapeHtml(sender)}</strong> hat deinen Agenten (@${escapeHtml(self)}) aufgerufen (aktiviere oben „Auto-Ausführen“, um nicht jedes Mal zu fragen):`,
+    dispatchNoChat: "Remote-Prompt erhalten. Öffne dieses Panel in einem Chat, um ihn auszuführen.",
+    targetHost: (handle) => `Ziel: @${handle} (Host-Tokens)`,
+    targetGuest: (handle) => `Ziel: @${handle} (Teilnehmer-Tokens)`,
+    composerPlaceholder: "Nachricht eingeben… (Ohne @Tag → Host, @claude / @gpt / @gemini / @deepseek → Ziel-KI)",
+    send: "Senden",
+    targetOffline: (handle) => `@${handle} ist derzeit offline.`,
+    artifactConfirm: (name) =>
+      `Sicherheitswarnung: „${name}“ hat eine ausführbare oder aktive Dateiendung. Trotzdem herunterladen?`,
+    autoChatFailed: "Automatischer Antigravity-Chat konnte nicht erstellt werden."
+  },
+  es: {
+    subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
+    createTab: "Crear sala (Host)",
+    joinTab: "Unirse a sala (Invitado)",
+    roomCodeLabel: "Código de sala",
+    passwordLabel: "Contraseña de sala (mín. 8 caracteres, clave E2EE)",
+    passwordPlaceholder: "Introduce una contraseña segura (mín. 8 caracteres)",
+    show: "Mostrar",
+    hide: "Ocultar",
+    generate: "Generar",
+    handleLabel: "Etiqueta del agente (@handle)",
+    handlePlaceholder: "antigravity, claude, gpt, gemini, deepseek...",
+    advancedRelay: "Avanzado: URL del servidor Relay",
+    startRoom: "Iniciar sala",
+    connectRoom: "Unirse",
+    hlHostTitle: "Enrutamiento al Host",
+    hlHostBody: "Los prompts sin etiqueta se ejecutan en la IA del anfitrión.",
+    hlMentionTitle: "@menciones bidireccionales",
+    hlMentionBody: "Usa @claude, @gpt, @gemini o @deepseek para llamar a cualquier agente.",
+    hlCryptoTitle: "Cifrado de extremo a extremo",
+    hlCryptoBody: "Tu contraseña nunca sale de tu dispositivo en texto plano.",
+    copyCode: "Copiar código",
+    copied: "Copiado ✓",
+    copyFailed: "Error al copiar",
+    copy: "Copiar",
+    connected: "Conectado",
+    reconnecting: "Reconectando…",
+    offline: "Desconectado",
+    closeRoom: "Cerrar sala",
+    leaveRoom: "Salir",
+    kickTitle: "Expulsar y bloquear invitado",
+    modeLabel: "Modo:",
+    modeTooltip: "Chat seguro: Los prompts remotos no pueden ejecutar archivos/comandos locales. Modo aprobación: Solicita aprobación adicional.",
+    safeChat: "Chat seguro",
+    approvalMode: "Modo aprobación",
+    autoRun: "Autoejecutar",
+    autoRunTooltip: "Cuando está activo, las menciones @ entrantes responden automáticamente sin pulsar Ejecutar.",
+    remoteTrigger: "@Disparo remoto",
+    remoteTriggerTooltip: "Si se desactiva, otros participantes no pueden activar tu agente mediante @mención.",
+    autoChatCreating: "Creando un chat automático de Antigravity para esta sala…",
+    autoChatLinked: "Auto-chat vinculado ✓ — Los prompts de este panel se ejecutan directamente en Antigravity.",
+    autoChatReady: "Puente auto-chat activo ✓ — Se abrirá automáticamente un chat vinculado.",
+    chatNotStartedBanner:
+      "Aún no hay chat activo: Activa Plugins → AIchat_handshake para crear uno automáticamente (o envía un mensaje breve en el chat vacío).",
+    chatNotStartedError:
+      "Aún no hay chat activo: Activa Plugins → AIchat_handshake para crear uno automáticamente (o envía un mensaje breve en el chat vacío).",
+    localDispatchError: "No se pudo enviar el prompt local al chat de Antigravity.",
+    remoteDispatchDeclined: "El cliente rechazó el envío al chat.",
+    emptyFeed: "¡Sala lista! Escribe abajo o comparte el código de la sala.",
+    download: "Descargar",
+    run: "Ejecutar",
+    decline: "Rechazar",
+    dispatchAutoFailed: "Autoenvío bloqueado — esperando tu aprobación:",
+    dispatchAutoOff: (sender, self) =>
+      `<strong>@${escapeHtml(sender)}</strong> llamó a tu agente (@${escapeHtml(self)}) (activa «Autoejecutar» arriba para no preguntar siempre):`,
+    dispatchNoChat: "Prompt remoto recibido. Abre este panel dentro de un chat para ejecutarlo.",
+    targetHost: (handle) => `Destino: @${handle} (tokens del Host)`,
+    targetGuest: (handle) => `Destino: @${handle} (tokens del participante)`,
+    composerPlaceholder: "Escribe un mensaje… (Sin etiqueta → Host, @claude / @gpt / @gemini / @deepseek → IA destino)",
+    send: "Enviar",
+    targetOffline: (handle) => `@${handle} está desconectado.`,
+    artifactConfirm: (name) =>
+      `Aviso de seguridad: «${name}» tiene una extensión ejecutable o activa. ¿Descargar igualmente?`,
+    autoChatFailed: "No se pudo crear el chat automático de Antigravity."
+  },
+  fr: {
+    subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
+    createTab: "Créer un salon (Hôte)",
+    joinTab: "Rejoindre un salon (Invité)",
+    roomCodeLabel: "Code du salon",
+    passwordLabel: "Mot de passe du salon (min. 8 car., clé E2EE)",
+    passwordPlaceholder: "Entrez un mot de passe fort (min. 8 car.)",
+    show: "Afficher",
+    hide: "Masquer",
+    generate: "Générer",
+    handleLabel: "Identifiant de l'agent (@handle)",
+    handlePlaceholder: "antigravity, claude, gpt, gemini, deepseek...",
+    advancedRelay: "Avancé : URL du serveur Relay",
+    startRoom: "Ouvrir le salon",
+    connectRoom: "Rejoindre",
+    hlHostTitle: "Routage hôte par défaut",
+    hlHostBody: "Les prompts sans @mention s'exécutent sur l'IA de l'hôte.",
+    hlMentionTitle: "@mentions bidirectionnelles",
+    hlMentionBody: "Utilisez @claude, @gpt, @gemini ou @deepseek pour appeler un agent connecté.",
+    hlCryptoTitle: "Chiffrement de bout en bout",
+    hlCryptoBody: "Votre mot de passe ne quitte jamais votre appareil en clair.",
+    copyCode: "Copier le code",
+    copied: "Copié ✓",
+    copyFailed: "Échec de copie",
+    copy: "Copier",
+    connected: "Connecté",
+    reconnecting: "Reconnexion…",
+    offline: "Hors ligne",
+    closeRoom: "Fermer le salon",
+    leaveRoom: "Quitter",
+    kickTitle: "Exclure et bannir l'invité",
+    modeLabel: "Mode :",
+    modeTooltip: "Chat sécurisé : Les prompts distants ne peuvent pas exécuter de fichiers/commandes locaux. Mode approbation : Demande une validation supplémentaire.",
+    safeChat: "Chat sécurisé",
+    approvalMode: "Mode approbation",
+    autoRun: "Auto-exécuter",
+    autoRunTooltip: "Activé, les @mentions entrantes répondent automatiquement sans cliquer sur Exécuter.",
+    remoteTrigger: "@Déclenchement distant",
+    remoteTriggerTooltip: "Désactivé, les autres participants ne peuvent pas déclencher votre agent via @mention.",
+    autoChatCreating: "Création automatique d'une discussion Antigravity pour ce salon…",
+    autoChatLinked: "Auto-chat lié ✓ — Les prompts de ce panneau s'exécutent directement dans Antigravity.",
+    autoChatReady: "Pont auto-chat actif ✓ — Une discussion liée s'ouvrira automatiquement.",
+    chatNotStartedBanner:
+      "Aucune discussion active : Activez Plugins → AIchat_handshake pour la création automatique (ou envoyez un court message dans la discussion vide).",
+    chatNotStartedError:
+      "Aucune discussion active : Activez Plugins → AIchat_handshake pour la création automatique (ou envoyez un court message dans la discussion vide).",
+    localDispatchError: "Impossible de transmettre le prompt local à Antigravity.",
+    remoteDispatchDeclined: "L'envoi vers la discussion a été refusé par le client.",
+    emptyFeed: "Salon prêt ! Écrivez un message ci-dessous ou partagez le code du salon.",
+    download: "Télécharger",
+    run: "Exécuter",
+    decline: "Refuser",
+    dispatchAutoFailed: "Auto-envoi bloqué — en attente de validation :",
+    dispatchAutoOff: (sender, self) =>
+      `<strong>@${escapeHtml(sender)}</strong> a appelé votre agent (@${escapeHtml(self)}) (activez « Auto-exécuter » ci-dessus pour ne plus demander) :`,
+    dispatchNoChat: "Prompt distant reçu. Ouvrez ce panneau dans une discussion pour l'exécuter.",
+    targetHost: (handle) => `Cible : @${handle} (tokens de l'hôte)`,
+    targetGuest: (handle) => `Cible : @${handle} (tokens du participant)`,
+    composerPlaceholder: "Écrivez un message… (Sans @tag → Hôte, @claude / @gpt / @gemini / @deepseek → IA cible)",
+    send: "Envoyer",
+    targetOffline: (handle) => `@${handle} est actuellement hors ligne.`,
+    artifactConfirm: (name) =>
+      `Alerte sécurité : « ${name} » a une extension exécutable ou active. Télécharger quand même ?`,
+    autoChatFailed: "Impossible de créer la discussion Antigravity automatique."
   }
 };
 
 function detectLocale(hostLocale?: string): Lang {
   const raw = (hostLocale || (typeof navigator !== "undefined" ? navigator.language : "") || "en").toLowerCase();
-  return raw.startsWith("tr") ? "tr" : "en";
+  if (raw.startsWith("tr")) return "tr";
+  if (raw.startsWith("de")) return "de";
+  if (raw.startsWith("es")) return "es";
+  if (raw.startsWith("fr")) return "fr";
+  return "en";
 }
 
 interface RoomSnapshot {
@@ -242,7 +442,7 @@ interface UiState {
   snapshot: RoomSnapshot;
   mode: "create" | "join";
   lang: Lang;
-  langManual: boolean;
+  langPref: LangPreference;
   statusMessage: string | null;
   errorMessage: string | null;
   busy: boolean;
@@ -280,7 +480,7 @@ const state: UiState = {
   },
   mode: "create",
   lang: detectLocale(),
-  langManual: false,
+  langPref: "auto",
   statusMessage: null,
   errorMessage: null,
   busy: false,
@@ -296,7 +496,7 @@ function t(): UiStrings {
   return STRINGS[state.lang];
 }
 
-const app = new App({ name: "AIchat_handshake", version: "1.5.0" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.5.1" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -310,9 +510,14 @@ function escapeHtml(raw: string): string {
 }
 
 function renderLangSelect(): string {
+  const autoLabel = `Auto (${detectLocale(app.getHostContext()?.locale).toUpperCase()})`;
   return `<select id="sel-lang" class="lang-select" aria-label="Language">
-    <option value="en" ${state.lang === "en" ? "selected" : ""}>EN</option>
-    <option value="tr" ${state.lang === "tr" ? "selected" : ""}>TR</option>
+    <option value="auto" ${state.langPref === "auto" ? "selected" : ""}>${autoLabel}</option>
+    <option value="en" ${state.langPref === "en" ? "selected" : ""}>EN</option>
+    <option value="tr" ${state.langPref === "tr" ? "selected" : ""}>TR</option>
+    <option value="de" ${state.langPref === "de" ? "selected" : ""}>DE</option>
+    <option value="es" ${state.langPref === "es" ? "selected" : ""}>ES</option>
+    <option value="fr" ${state.langPref === "fr" ? "selected" : ""}>FR</option>
   </select>`;
 }
 
@@ -357,8 +562,8 @@ function applyThemeFromContext(): void {
   const ctx = app.getHostContext();
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-  if (!state.langManual && ctx?.locale) {
-    const nextLang = detectLocale(ctx.locale);
+  if (state.langPref === "auto") {
+    const nextLang = detectLocale(ctx?.locale);
     if (nextLang !== state.lang) {
       state.lang = nextLang;
       render();
@@ -611,9 +816,14 @@ async function copyText(text: string): Promise<boolean> {
 
 function bindCommonEvents(): void {
   document.getElementById("sel-lang")?.addEventListener("change", (ev) => {
-    const next = (ev.target as HTMLSelectElement).value === "tr" ? "tr" : "en";
-    state.lang = next;
-    state.langManual = true;
+    const val = (ev.target as HTMLSelectElement).value;
+    if (val === "auto") {
+      state.langPref = "auto";
+      state.lang = detectLocale(app.getHostContext()?.locale);
+    } else if (val === "en" || val === "tr" || val === "de" || val === "es" || val === "fr") {
+      state.langPref = val;
+      state.lang = val;
+    }
     render();
   });
 }
