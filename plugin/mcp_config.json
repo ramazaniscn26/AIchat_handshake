@@ -8,7 +8,13 @@
         "${PLUGIN_DATA}",
         "--client-type",
         "antigravity"
-      ]
+      ],
+      "tools": {
+        "handshake_publish_reply": { "eager": true },
+        "handshake_create_room": { "eager": true },
+        "handshake_join_room": { "eager": true },
+        "handshake_open_panel": { "eager": true }
+      }
     }
   }
 }

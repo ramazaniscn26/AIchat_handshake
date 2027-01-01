@@ -223,6 +223,12 @@ function installAntigravity(homeDir) {
     recursive: true,
     filter: (src) => !src.includes(`${path.sep}__tests__`)
   });
+  const installedSidecarJson = path.join(targetDir, "sidecars", "dispatcher", "sidecar.json");
+  if (fs.existsSync(installedSidecarJson)) {
+    const cfg = JSON.parse(fs.readFileSync(installedSidecarJson, "utf8"));
+    cfg.command = process.execPath;
+    fs.writeFileSync(installedSidecarJson, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  }
   return {
     target: "antigravity",
     action: "installed",

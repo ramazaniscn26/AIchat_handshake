@@ -41,6 +41,13 @@ function main() {
     filter: (src) => !src.includes(`${path.sep}__tests__`)
   });
 
+  const installedSidecarJson = path.join(targetDir, "sidecars", "dispatcher", "sidecar.json");
+  if (fs.existsSync(installedSidecarJson)) {
+    const cfg = JSON.parse(fs.readFileSync(installedSidecarJson, "utf8"));
+    cfg.command = process.execPath;
+    fs.writeFileSync(installedSidecarJson, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  }
+
   console.log(`Installed Antigravity plugin to: ${targetDir}`);
   console.log(`Files: plugin.json, mcp_config.json, hooks.json, hooks/*.mjs, rules/AGENTS.md, skills/aichat-handshake/SKILL.md, dist/mcp-server.mjs, dist/ui/room.html`);
   console.log(`Next step: Antigravity discovers plugins automatically. Restart the MCP server "aichat-handshake_handshake" from MCP Servers settings if already loaded.`);

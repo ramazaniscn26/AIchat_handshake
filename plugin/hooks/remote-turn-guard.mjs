@@ -17,7 +17,7 @@ const ALLOWED_SERVER_NAMES = new Set([
 ]);
 
 const DIRECT_ALLOW_RE =
-  /^(aichat[-_]handshake_)?(handshake_)?handshake_(begin_remote_turn|publish_reply|room_status)$/;
+  /^(mcp_)?(aichat[-_]handshake_)?(handshake_)?handshake_(begin_remote_turn|publish_reply|room_status)$/;
 
 function readStdin() {
   return new Promise((resolve) => {

@@ -351,13 +351,14 @@ process.exit(1);
       .split("\n")
       .map((line) => JSON.parse(line) as string[]);
     expect(calls.length).toBe(3);
-    expect(calls[0][0]).toBe("new-conversation");
+    expect(calls[0].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
+    expect(calls[0][3]).toContain("İşlem başlıyor");
     expect(calls[1].slice(0, 3)).toEqual([
       "send-message",
       "--as-user",
       "11111111-2222-3333-4444-555555555501"
     ]);
-    expect(calls[2][0]).toBe("new-conversation");
+    expect(calls[2].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
 
     // 5. clearRoomConversation removes room link cleanly.
     clearRoomConversation(dataDir, "HSK-TEST-1A");

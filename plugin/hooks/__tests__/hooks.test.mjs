@@ -150,6 +150,17 @@ describe("Antigravity engine-level security hooks", () => {
           dataDir
         ).decision
       ).toBe("allow");
+
+      expect(
+        runHook(
+          "remote-turn-guard.mjs",
+          {
+            conversationId: "conv-remote",
+            toolCall: { name: `mcp_aichat-handshake_handshake_${toolName}`, args: {} }
+          },
+          dataDir
+        ).decision
+      ).toBe("allow");
     }
 
     // Armed remote conversation DENIES local tools, search_web, room mutators, and other MCP servers.
@@ -159,6 +170,8 @@ describe("Antigravity engine-level security hooks", () => {
       { name: "read_file", args: { Path: "/etc/passwd" } },
       { name: "search_web", args: { query: "secret data" } },
       { name: "invoke_subagent", args: {} },
+      { name: "mcp_other_server_handshake_publish_reply", args: {} },
+      { name: "mcp_aichat-handshake_handshake_handshake_leave_room", args: {} },
       {
         name: "call_mcp_tool",
         args: { ServerName: "aichat-handshake_handshake", ToolName: "handshake_leave_room" }

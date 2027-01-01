@@ -86,7 +86,7 @@ const state: UiState = {
   canSendMessage: false
 };
 
-const app = new App({ name: "AIchat_handshake", version: "1.4.0" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.4.1" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -200,6 +200,18 @@ async function dispatchToHostConversation(
   text: string,
   opts: { isRemote: boolean; messageId?: string; senderHandle?: string }
 ): Promise<boolean> {
+  // Prefer fast --model=flash sidecar dispatch for isolated remote turns when available.
+  if (opts.isRemote && state.snapshot.sidecarDispatchAvailable && opts.messageId) {
+    try {
+      const res = await callAppTool<{ ok: boolean }>("app_dispatch_prompt", {
+        messageId: opts.messageId,
+        isRemote: true
+      });
+      if (res.ok) return true;
+    } catch {
+      // Fall through to app.sendMessage when sidecar dispatch fails.
+    }
+  }
   if (state.canSendMessage) {
     try {
       const payload: Record<string, unknown> = {
@@ -506,7 +518,7 @@ function render(): void {
                   ? "Otomatik sohbet bağlı ✓ — Bu tam ekran panelden yazdığınız promptlar doğrudan Antigravity'de çalışır."
                   : "Otomatik sohbet köprüsü aktif ✓ — İlk mesajınızla veya odayla bağlantılı yeni Antigravity sohbeti otomatik açılır."
             }</div>`
-          : `<div class="banner info" style="margin:6px 12px 0;">Salt-izleme modu (sohbet bağlı değil): Sol menüden otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin veya paneli bir sohbetin sağ yan panelinden (<code>+</code> → Handshake) açın.</div>`
+          : `<div class="banner info" style="margin:6px 12px 0;">Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).</div>`
         : ""
     }
     ${state.errorMessage ? `<div class="banner error" style="margin:6px 12px 0;">${escapeHtml(state.errorMessage)}</div>` : ""}
@@ -782,7 +794,7 @@ async function sendComposerMessage(): Promise<void> {
     if (res.routedToSelf) {
       if (!canExecuteLocally()) {
         state.errorMessage =
-          "Mesaj odaya gönderildi ancak bu salt-izleme görünümünde (sol menü) ajanınız otomatik tetiklenemez. Eklentiler → AIchat_handshake üzerinden eklentiyi etkinleştirin veya paneli bir sohbetin sağ yan panelinden açın.";
+          "Sohbet henüz başlatılmadı: Otomatik sohbet oluşturmak için Eklentiler → AIchat_handshake eklentisini etkinleştirin (veya sol taraftaki boş sohbete kısa bir mesaj gönderip Handshake panelini yenileyin).";
       } else {
         // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
         const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });

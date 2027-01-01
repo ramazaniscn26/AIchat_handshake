@@ -96,6 +96,10 @@ describe("universal auto-installer (scripts/install.mjs)", () => {
     expect(fs.existsSync(path.join(agyPluginDir, "assets", "logo.svg"))).toBe(true);
     expect(fs.existsSync(path.join(agyPluginDir, "sidecars", "dispatcher", "sidecar.json"))).toBe(true);
     expect(fs.existsSync(path.join(agyPluginDir, "sidecars", "dispatcher", "dispatcher.mjs"))).toBe(true);
+    const installedSidecar = JSON.parse(
+      fs.readFileSync(path.join(agyPluginDir, "sidecars", "dispatcher", "sidecar.json"), "utf8")
+    );
+    expect(installedSidecar.command).toBe(process.execPath);
 
     // Verify Gemini CLI merged with backup & skill.
     const geminiAfter = JSON.parse(fs.readFileSync(geminiSettings, "utf8"));

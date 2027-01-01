@@ -12,6 +12,7 @@ const UUID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/
 const RESULT_MAX_AGE_MS = 5 * 60 * 1000;
 const HEARTBEAT_INTERVAL_MS = 10_000;
 const POLL_INTERVAL_MS = 250;
+const FAST_MODEL = (process.env.AICHAT_HANDSHAKE_DISPATCH_MODEL || "flash").trim() || "flash";
 
 function parseDataDir(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -102,6 +103,14 @@ function runAgentApi(agentApiBin, args) {
   };
 }
 
+function runNewConversation(agentApiBin, promptText) {
+  const first = runAgentApi(agentApiBin, ["new-conversation", `--model=${FAST_MODEL}`, "--", promptText]);
+  if (!first.ok && /--model|model/i.test(`${first.stderr}\n${first.stdout}`)) {
+    return runAgentApi(agentApiBin, ["new-conversation", "--", promptText]);
+  }
+  return first;
+}
+
 function main() {
   const dataDir = parseDataDir(process.argv.slice(2));
   const queueDir = path.join(dataDir, "dispatch_queue");
@@ -179,10 +188,10 @@ function main() {
 
       const initPrompt = [
         `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=${roomCode}]`,
-        `AIchat_handshake oda ${roomCode} (@${handle}) bu sohbete bağlandı. Şu an hiçbir araç çağırma; yalnızca tek satırla "Oda ${roomCode} bu sohbete bağlandı, hazırım." yanıtını ver.`
+        `İşlem başlıyor — AIchat_handshake oda ${roomCode} (@${handle}) bu sohbete bağlandı. Hiçbir araç çağırma; yalnızca "İşlem başlıyor — Oda ${roomCode} hazır." yaz.`
       ].join("\n");
 
-      const res = runAgentApi(agentApiBin, ["new-conversation", "--", initPrompt]);
+      const res = runNewConversation(agentApiBin, initPrompt);
       if (res.ok) {
         const now = Date.now();
         store.rooms[roomCode] = {
@@ -212,7 +221,7 @@ function main() {
 
       // Remote prompts ALWAYS start a fresh isolated conversation so PreInvocation/PreToolUse arm cleanly.
       if (isRemote) {
-        const res = runAgentApi(agentApiBin, ["new-conversation", "--", text]);
+        const res = runNewConversation(agentApiBin, text);
         return {
           ok: res.ok,
           conversationId: res.conversationId || null,
@@ -251,7 +260,7 @@ function main() {
         }
       }
 
-      const fallbackRes = runAgentApi(agentApiBin, ["new-conversation", "--", text]);
+      const fallbackRes = runNewConversation(agentApiBin, text);
       if (fallbackRes.ok && ROOM_CODE_RE.test(roomCode) && fallbackRes.conversationId) {
         const now = Date.now();
         store.rooms[roomCode] = {
