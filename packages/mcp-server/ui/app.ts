@@ -301,6 +301,30 @@ function renderMessage(msg: LocalMessageRecord): string {
   `;
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to execCommand inside sandboxed iframes.
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function render(): void {
   const root = document.getElementById("app");
   if (!root) return;
@@ -484,9 +508,14 @@ function bindSetupEvents(): void {
 }
 
 function bindRoomEvents(): void {
-  document.getElementById("btn-copy-room")?.addEventListener("click", async () => {
+  document.getElementById("btn-copy-room")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement | null;
     if (state.snapshot.roomCode) {
-      await navigator.clipboard?.writeText(state.snapshot.roomCode).catch(() => {});
+      const ok = await copyText(state.snapshot.roomCode);
+      if (btn) {
+        btn.textContent = ok ? "Kopyalandı ✓" : "Kopyalanamadı";
+        setTimeout(() => (btn.textContent = "Kodu Kopyala"), 1500);
+      }
     }
   });
   document.getElementById("btn-leave-room")?.addEventListener("click", async () => {
@@ -604,8 +633,8 @@ function bindRoomEvents(): void {
   document.querySelectorAll<HTMLButtonElement>(".copy-code").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const code = btn.parentElement?.querySelector("code")?.textContent ?? "";
-      await navigator.clipboard?.writeText(code).catch(() => {});
-      btn.textContent = "Kopyalandı";
+      const ok = await copyText(code);
+      btn.textContent = ok ? "Kopyalandı ✓" : "Kopyalanamadı";
       setTimeout(() => (btn.textContent = "Kopyala"), 1200);
     });
   });
