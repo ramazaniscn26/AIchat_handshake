@@ -1,0 +1,30 @@
+{
+  "aichat-handshake-remote-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/remote-turn-arm.mjs",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/remote-turn-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/remote-turn-cleanup.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

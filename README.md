@@ -1,80 +1,122 @@
 # AIchat_handshake
 
-> **Multiplayer shared AI chat across Antigravity Desktop & Claude Desktop** — join a live session with a room password, sync responses and deliverable artifacts in real time, route prompts bidirectionally with `@claude` / `@antigravity`, and protect both computers with end-to-end encryption and engine-level security hooks.
+> **Multiplayer shared AI chat across Antigravity Desktop & Claude Desktop** — join a live room with a room code and password, sync responses & deliverable artifacts in real time, route prompts bidirectionally with `@claude` / `@antigravity`, and protect both computers with end-to-end encryption and engine-level security hooks.
 
-![Status: Design Spec Complete](https://img.shields.io/badge/status-design%20spec%20complete-blue)
+![Status: v1 Ready](https://img.shields.io/badge/status-v1%20implemented-green)
 ![Protocol: MCP Apps SEP-1865](https://img.shields.io/badge/MCP%20Apps-SEP--1865-purple)
 ![Security: E2EE + Hooks](https://img.shields.io/badge/security-E2EE%20%2B%20PreToolUse%20Lock-green)
 
 ---
 
-## Status
+## Architecture
 
-The initial architecture and security design specification is complete and awaiting final sign-off before implementation begins:
+`AIchat_handshake` (`aichat-handshake`) combines 5 working components:
 
-- Design specification: [docs/superpowers/specs/2027-01-01-aichat-handshake-design.md](docs/superpowers/specs/2027-01-01-aichat-handshake-design.md)
-- Repo / brand name: **`AIchat_handshake`**
-- Skill / plugin slug: **`aichat-handshake`** (lowercase hyphenated per Agent Skills & MCP naming conventions)
+1. **`packages/protocol`** — Shared TypeScript protocol, Crockford Base32 room codes (`HSK-XXXX-XX`), E2EE crypto (`scrypt` + `AES-256-GCM` with room/message/type AAD), and bidirectional `@<handle>` routing (code-block/email/unknown-token safe).
+2. **`packages/relay`** — E2EE WebSocket relay (Node.js server + `Dockerfile` + Cloudflare Workers/Durable Objects adapter with `<= 96 KB` chunked storage). Zero plaintext stored on relay; constant-time auth checks; per-IP rate limiting (`5`/min); `participantToken` reconnect; `kick_guest` session/IP ban; paginated `fetch_history`.
+3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **7 app-only tools** (**0 LLM tokens**), and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
+4. **`plugin/`** — Self-contained Antigravity Desktop Plugin (`plugin.json`, `mcp_config.json`, root `hooks.json`, dependency-free `PreInvocation` / `PreToolUse` / `Stop` security hooks, `rules/AGENTS.md`, and `skills/aichat-handshake/SKILL.md`).
+5. **`claude-desktop/`** — Safe backup-and-merge Claude Desktop installer (`install-claude-desktop.mjs`) for macOS & Windows plus `claude-desktop/SKILL.md`.
 
----
+### Bidirectional Routing Matrix
 
-## How It Works
-
-**AIchat_handshake** uses a hybrid architecture (**Skill + Local Stdio MCP Server + SEP-1865 Live MCP App Panel + E2EE WebSocket Relay**):
-
-1. **Host** creates a room and receives a room code (`HSK-XXXX-XX`) plus a shared password.
-2. **Guest** joins with the room code and password from another desktop client (e.g., **Claude Desktop** connecting to an **Antigravity Desktop** session, or vice versa).
-3. Both participants see the **same live conversation and deliverable artifacts** inside their desktop client's MCP App panel.
-4. **Symmetric bidirectional `@mention` routing:**
-
-| Sender | Prompt | Executing AI & Token Owner | Visible To |
+| Sender | Prompt | Executing AI & Token Owner | Non-Executing Side Cost |
 | :--- | :--- | :--- | :--- |
-| Host | Untagged prompt | Host's AI (Host tokens) | All participants live |
-| Guest | Untagged prompt | Host's AI (Host tokens; **0 LLM tokens** on Guest if sent from Live Panel) | All participants live |
-| Host | `@claude ...` | Guest's `@claude` AI (Guest tokens) | All participants live |
-| Guest | `@claude ...` | Guest's `@claude` AI (Guest tokens) | All participants live |
-
-*(Works with any registered `@<handle>`, not hardcoded solely to `@antigravity` or `@claude`.)*
+| Host | Untagged prompt | Host AI (Host tokens) | 0 tokens (Live Panel) |
+| Guest | Untagged prompt | Host AI (Host tokens) | 0 tokens via Live Panel; minimal forwarding tokens via native chat |
+| Host | `@claude ...` | Guest's `@claude` AI (Guest tokens) | 0 tokens via Live Panel; minimal forwarding tokens via native chat |
+| Guest | `@claude ...` | Guest's `@claude` AI (Guest tokens) | 0 tokens (Live Panel) |
 
 ---
 
-## Key Features (Planned v1)
+## Quickstart
 
-- **Real-Time Live Panel (SEP-1865 MCP Apps):** Single self-contained HTML UI rendered inside both Antigravity Desktop and Claude Desktop using `@modelcontextprotocol/ext-apps` and `app`-only tools (zero LLM token burn while viewing or chatting to the Host via the panel).
-- **Dual Input Modes:** Send prompts either directly from the native AI chat (via the `aichat-handshake` skill) or from the Live Panel composer with live `@handle` chips and target preview.
-- **End-to-End Encryption (E2EE):** Room password never leaves the client. Keys are derived locally via `scrypt` (`N=16384, r=8, p=1, dkLen=64`) into a relay auth key (hashed via `SHA-256`) and an `AES-256-GCM` encryption key with random 96-bit IVs and authenticated additional data (AAD).
-- **Symmetric 3-Layer Security:**
-  1. **Transport & Room Control:** E2EE, constant-time auth hash checks, brute-force rate limiting, and Host `hostControlToken` kick/close powers.
-  2. **Antigravity Engine-Level Hooks:** `PreInvocation` auto-arms remote turns before the model sees a single token; `PreToolUse` (`matcher: "*"`) enforces an allowlist-only lock (`safe_chat` default denies all local tools, or `approval` mode uses `force_ask`); `Stop` clears the lock automatically.
-  3. **Claude Desktop & Cross-Platform Guardrails:** `<untrusted_remote_prompt>` framing, explicit `allowRemoteTrigger` toggle, 1-click run/reject confirmation, and artifact-only file sharing (never auto-writing to local disk).
-- **Encrypted Deliverable Artifacts:** Share code, Markdown, HTML, and reports (up to 512 KB per artifact / 2 MB per reply) across both screens with one-click copy or export.
-- **Self-Hostable & Cloud-Ready Relay:** Ships with a runnable Node.js WebSocket relay, `Dockerfile`, and Cloudflare Workers + Durable Objects adapter.
+### 1. Build & Run Automated Tests
 
----
-
-## Planned Repository Structure
-
-```text
-AIchat_handshake/
-├── docs/superpowers/specs/       # Written design specifications
-├── packages/
-│   ├── protocol/                 # Shared types, @mention router, E2EE crypto
-│   ├── relay/                    # E2EE WebSocket relay (Node.js, Docker, CF Workers)
-│   └── mcp-server/               # Cross-platform stdio MCP server + SEP-1865 UI
-├── plugin/                       # Ready-to-install Antigravity Plugin (skill + hooks)
-└── claude-desktop/               # Claude Desktop installer & skill bundle
+```bash
+npm install
+npm run build
+npm run typecheck
+npm test
 ```
+
+### 2. Start the Relay Server
+
+**Local Node.js (default `ws://127.0.0.1:8787/ws`):**
+
+```bash
+npm run relay
+```
+
+**Docker:**
+
+```bash
+docker build -f packages/relay/Dockerfile -t aichat-handshake-relay .
+docker run -p 8787:8787 aichat-handshake-relay
+```
+
+**Cloudflare Workers + Durable Objects:**
+
+```bash
+cd packages/relay
+npx wrangler deploy
+```
+
+### 3. Install into Desktop Clients
+
+**Antigravity Desktop:**
+
+```bash
+npm run install:antigravity
+```
+
+Copies the self-contained plugin into `~/.gemini/config/plugins/aichat-handshake/`. Restart `aichat-handshake_handshake` from **MCP Servers** settings if already loaded.
+
+**Claude Desktop (macOS & Windows):**
+
+```bash
+npm run install:claude
+# or with a custom hosted relay:
+node claude-desktop/install-claude-desktop.mjs --relay-url wss://your-relay.example.com/ws
+```
+
+Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers["aichat-handshake"]`, and keeps all existing servers untouched. Restart Claude Desktop afterwards. Optionally copy [claude-desktop/SKILL.md](claude-desktop/SKILL.md) into a Claude Project or chat instructions.
+
+---
+
+## How to Test (3 Stages)
+
+1. **Automated Suite (`npm test`):** Validates `scrypt` + `AES-256-GCM` E2EE, AAD tampering, `@mention` parsing, relay rate limiting/reconnect/pagination/bans, all 4 bidirectional routing cases, artifact assembly & size caps, Antigravity `PreInvocation`/`PreToolUse`/`Stop` hook locks (including `safe_chat` allowlist & corrupt-state fail-closed), and desktop installers.
+2. **Local Side-by-Side Desktop Test:**
+   - Terminal 1: `npm run relay`
+   - Install into Antigravity Desktop (`npm run install:antigravity`) and Claude Desktop (`npm run install:claude`).
+   - In Antigravity: *"Yeni bir handshake odası aç"* → opens the **Handshake** Live Panel with `HSK-XXXX-XX`.
+   - In Claude Desktop: enter the room code and password in the Live Panel (or ask Claude via `aichat-handshake` skill).
+   - Send untagged prompts (executed by Antigravity), `@claude ...` prompts (executed by Claude), and test a prompt-injection asking for `run_command` to confirm `PreToolUse` denies it.
+3. **Internet Test with a Friend:** Expose your local relay temporarily via Cloudflare Tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`) or deploy `packages/relay` to Cloudflare Workers, and share the `wss://.../ws` URL in the Live Panel's **Gelişmiş: Relay Sunucu Adresi** field.
+
+---
+
+## Security Design
+
+1. **Transport & Room Control:** Password never leaves client (`scrypt` `N=16384, r=8, p=1, keyLen=64` + `SHA-256` auth hash + `AES-256-GCM` with room/message/type AAD). Constant-time comparisons, `5`/min/IP failed-join rate limit, `kick_guest` token+IP ban for room lifetime.
+2. **Antigravity Engine-Level Hooks:** Incoming remote turns dispatch from the Live Panel into a fresh isolated conversation (`target: "new"`). `PreInvocation` arms `active_remote_turn.json` before the first token; `PreToolUse` (`matcher: "*"`) permits **only** `handshake_begin_remote_turn`, `handshake_publish_reply`, and `handshake_room_status` in default `safe_chat` mode (or `force_ask` in `approval` mode); `Stop` disarms automatically. Corrupt lock files fail closed (`deny`).
+3. **Claude Desktop Guardrails:** Default `autoRunSafe: false` (1-click **Çalıştır / Reddet** confirmation), `allowRemoteTrigger` toggle, `<untrusted_remote_prompt>` framing, and artifact-only file sharing (never auto-writing to disk).
 
 ---
 
 ## Türkçe Özet
 
-**AIchat_handshake**, **Antigravity Desktop** ve **Claude Desktop** gibi farklı yapay zeka masaüstü istemcilerini tek bir **oda kodu + şifre** ile birbirine bağlayan, **uçtan uca şifreli (E2EE)** ve **eş zamanlı** ortak sohbet skill & MCP App eklentisidir.
+**AIchat_handshake** artık v1 olarak uçtan uca kodlandı ve test edildi.
 
-- **Varsayılan (etiketsiz) promptlar:** İster oturum sahibi ister misafir yazsın, oturum sahibinin yapay zekası çalıştırır ve token onun hesabından düşer. Misafir mesajı Canlı Panel'den gönderirse kendi yapay zekası **0 token**, kendi sohbet penceresinden skill üzerinden gönderirse yalnızca iletim için minimal token harcar.
-- **Çift yönlü `@etiket` yönlendirmesi:** Oturum sahibi de misafir de `@claude` (veya odaya kayıtlı başka bir `@handle`) yazarak görevi ilgili tarafın yapay zekasına devredebilir; çıktı ve üretilen dosyalar (artefaktlar) iki ekrana eş zamanlı düşer.
-- **İki taraflı güvenlik kalkanı:** Oda şifresi sunucuya düz metin gönderilmez (`scrypt` + `AES-256-GCM`). Antigravity tarafında `PreInvocation` + `PreToolUse` kancaları misafir turlarında terminal ve dosya araçlarını motor seviyesinde kilitler (`safe_chat` varsayılan, isteğe bağlı `approval` modu). Claude Desktop tarafında `<untrusted_remote_prompt>` koruması, uzaktan tetikleme anahtarı ve onay kapısı bulunur.
-- **Durum:** Tasarım belgesi hazır ([docs/superpowers/specs/2027-01-01-aichat-handshake-design.md](docs/superpowers/specs/2027-01-01-aichat-handshake-design.md)); onay sonrasında planlama ve geliştirmeye geçilecektir.
+- **Arka plan senkronizasyon motoru:** `packages/mcp-server/src/relay-client.ts` (kalıcı WebSocket, heartbeat, otomatik yeniden bağlanma, E2EE şifreleme, sıfır-token `app_poll_events`).
+- **Eş zamanlı Canlı Sohbet Paneli:** `packages/mcp-server/ui/` → tek dosya SEP-1865 `room.html` (hem Antigravity Desktop hem Claude Desktop içinde doğrudan çalışır).
+- **Ajan rehberleri (`SKILL.md`):**
+  - Antigravity: [plugin/skills/aichat-handshake/SKILL.md](plugin/skills/aichat-handshake/SKILL.md) ve [plugin/rules/AGENTS.md](plugin/rules/AGENTS.md)
+  - Claude Desktop: [claude-desktop/SKILL.md](claude-desktop/SKILL.md)
+- **Güvenlik kancaları:** [plugin/hooks/](plugin/hooks/) (`PreInvocation` otomatik kilitleme, `PreToolUse` katı 3 araçlı `safe_chat` izin listesi / `approval` modunda `force_ask`, `Stop` otomatik temizlik).
+- **Kurulum:** `npm run build` sonrası `npm run install:antigravity` ve `npm run install:claude`.
+- **Tasarım belgesi:** [docs/superpowers/specs/2027-01-01-aichat-handshake-design.md](docs/superpowers/specs/2027-01-01-aichat-handshake-design.md)
 
 ---
 

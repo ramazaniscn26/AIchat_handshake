@@ -1,0 +1,12 @@
+name = "aichat-handshake-relay"
+main = "src/worker.ts"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "ROOMS", class_name = "HandshakeRoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HandshakeRoomDO"]

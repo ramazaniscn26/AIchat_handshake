@@ -1,0 +1,27 @@
+{
+  "name": "aichat-handshake",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer shared AI chat across Antigravity Desktop & Claude Desktop with E2EE, bidirectional @mention routing, SEP-1865 live panel, and engine-level security hooks.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @aichat-handshake/protocol && npm run build -w @aichat-handshake/relay && npm run build -w @aichat-handshake/mcp-server && node scripts/bundle-plugin.mjs",
+    "typecheck": "npm run typecheck -w @aichat-handshake/protocol && npm run typecheck -w @aichat-handshake/relay && npm run typecheck -w @aichat-handshake/mcp-server",
+    "test": "vitest run",
+    "relay": "node packages/relay/dist/node-server.js",
+    "install:antigravity": "node scripts/install-antigravity-plugin.mjs",
+    "install:claude": "node claude-desktop/install-claude-desktop.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
