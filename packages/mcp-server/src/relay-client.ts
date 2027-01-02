@@ -300,6 +300,8 @@ export class RelayClient {
     displayName?: string;
     relayUrl?: string;
     securityMode?: SecurityMode;
+    ownerKind?: "attached_chat" | "sidecar";
+    panelId?: string;
   }): Promise<{
     roomCode: string;
     password: string;
@@ -368,13 +370,26 @@ export class RelayClient {
       displayName,
       role: "host",
       hostParticipantId: resp.participantId,
-      selfSyncedMessageIds: []
+      selfSyncedMessageIds: [],
+      ...(params.ownerKind === "sidecar"
+        ? { ownerKind: "sidecar" as const }
+        : params.ownerKind === "attached_chat" && params.panelId
+          ? { ownerKind: "attached_chat" as const, ownerPanelId: params.panelId }
+          : {})
     };
     this.participants = resp.participants;
     this.connected = true;
     this.reconnecting = false;
     this.lastError = null;
     this.reconnectAttempt = 0;
+    if (params.ownerKind === "attached_chat" && params.panelId) {
+      const existing = this.panels.get(params.panelId);
+      this.panels.set(params.panelId, {
+        mode: "attached_chat",
+        lastSeen: Date.now(),
+        inFlightPolls: existing?.inFlightPolls ?? 0
+      });
+    }
     this.persistSession();
     this.emitLocalEvent("room_state", { roomCode: resp.roomCode, role: "host" });
 
@@ -396,6 +411,8 @@ export class RelayClient {
     handle?: string;
     displayName?: string;
     relayUrl?: string;
+    ownerKind?: "attached_chat" | "sidecar";
+    panelId?: string;
   }): Promise<{
     roomCode: string;
     participantId: string;
@@ -454,7 +471,12 @@ export class RelayClient {
       displayName,
       role: resp.role,
       hostParticipantId: resp.hostParticipantId,
-      selfSyncedMessageIds: []
+      selfSyncedMessageIds: [],
+      ...(params.ownerKind === "sidecar"
+        ? { ownerKind: "sidecar" as const }
+        : params.ownerKind === "attached_chat" && params.panelId
+          ? { ownerKind: "attached_chat" as const, ownerPanelId: params.panelId }
+          : {})
     };
     this.participants = resp.participants;
     this.connected = true;
@@ -466,6 +488,14 @@ export class RelayClient {
       this.ingestEnvelope(env, true);
     }
 
+    if (params.ownerKind === "attached_chat" && params.panelId) {
+      const existing = this.panels.get(params.panelId);
+      this.panels.set(params.panelId, {
+        mode: "attached_chat",
+        lastSeen: Date.now(),
+        inFlightPolls: existing?.inFlightPolls ?? 0
+      });
+    }
     this.persistSession();
     this.emitLocalEvent("room_state", { roomCode: resp.roomCode, role: resp.role });
     const host = this.participants.find((p) => p.id === resp.hostParticipantId);

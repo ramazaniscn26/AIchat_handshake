@@ -1029,4 +1029,45 @@ process.on("SIGINT", stop);
       }
     }
   });
+
+  it("preserves sidecar and attached_chat ownership immediately on createRoom/joinRoom against background panels", async () => {
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-owner-host-");
+    const guestDir = makeTempDir("hsk-owner-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    const created = await host.createRoom({
+      password: "strong-pw-1234",
+      handle: "anti",
+      ownerKind: "sidecar"
+    });
+    expect(host.getSnapshot().ownerKind).toBe("sidecar");
+
+    // Background attached_chat panel polling cannot hijack sidecar ownership.
+    const bgReg = host.registerPanel({ panelId: "pnl_bg", mode: "attached_chat" });
+    expect(bgReg.ownerKind).toBe("sidecar");
+    expect(bgReg.ownerPanelId).toBeNull();
+    expect(host.canCreateSidecarConversation()).toBe(true);
+    expect(host.store.loadSession()?.ownerKind).toBe("sidecar");
+
+    // attached_chat ownership with panelId is persisted immediately on joinRoom.
+    guest = new RelayClient({ dataDir: guestDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "anti2",
+      ownerKind: "attached_chat",
+      panelId: "pnl_own"
+    });
+    expect(guest.getSnapshot().ownerKind).toBe("attached_chat");
+    expect(guest.getSnapshot().ownerPanelId).toBe("pnl_own");
+    expect(guest.store.loadSession()?.ownerKind).toBe("attached_chat");
+    expect(guest.store.loadSession()?.ownerPanelId).toBe("pnl_own");
+
+    // Another background attached_chat panel stays viewer-only.
+    const otherReg = guest.registerPanel({ panelId: "pnl_other", mode: "attached_chat" });
+    expect(otherReg.ownerPanelId).toBe("pnl_own");
+    expect(otherReg.isOwner).toBe(false);
+  });
 });

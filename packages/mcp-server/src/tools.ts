@@ -109,7 +109,9 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         handle: z.string().optional().describe("Your agent handle (e.g., antigravity, claude, gpt, gemini, deepseek, codex)."),
         displayName: z.string().optional().describe("Optional display name shown in the room."),
         relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws://localhost or wss://)."),
-        securityMode: z.enum(["safe_chat", "approval"]).optional()
+        securityMode: z.enum(["safe_chat", "approval"]).optional(),
+        ownerKind: z.enum(["attached_chat", "sidecar"]).optional(),
+        panelId: z.string().optional()
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }
@@ -149,7 +151,9 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         password: z.string().min(1).describe("Shared room password."),
         handle: z.string().optional().describe("Your agent handle (e.g., claude, gpt, gemini, deepseek, codex, antigravity)."),
         displayName: z.string().optional().describe("Optional display name shown in the room."),
-        relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws:// or wss://).")
+        relayUrl: z.string().optional().describe("Optional custom WebSocket relay URL (ws:// or wss://)."),
+        ownerKind: z.enum(["attached_chat", "sidecar"]).optional(),
+        panelId: z.string().optional()
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       _meta: { ui: { visibility: ["model", "app"] } }

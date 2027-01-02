@@ -579,7 +579,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.4" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.6.5" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -821,7 +821,6 @@ async function ensureRoomConversationIfNeeded(): Promise<void> {
 
   const roomCode = s.roomCode;
   state.ensuringRoom = true;
-  state.ensuredRooms.add(roomCode);
   render();
   try {
     const res = await callAppTool<{
@@ -834,9 +833,9 @@ async function ensureRoomConversationIfNeeded(): Promise<void> {
       return;
     }
     if (!res.ok) {
-      state.ensuredRooms.delete(roomCode);
       state.errorMessage = res.error ?? t().autoChatFailed;
     } else {
+      state.ensuredRooms.add(roomCode);
       const snap = await callAppTool<RoomSnapshot>("app_get_state", {
         panelId: PANEL_ID,
         canSendMessage: state.canSendMessage
@@ -844,7 +843,6 @@ async function ensureRoomConversationIfNeeded(): Promise<void> {
       state.snapshot = snap;
     }
   } catch (err) {
-    state.ensuredRooms.delete(roomCode);
     state.errorMessage = err instanceof Error ? err.message : String(err);
   } finally {
     state.ensuringRoom = false;
@@ -986,13 +984,17 @@ async function dispatchToHostConversation(
 async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   const s = state.snapshot;
   if (msg.type !== "prompt") return;
-  if (msg.origin !== "remote") return;
+  const isRemote = msg.origin === "remote";
+  const isLocalPanelSelf = msg.origin === "local_self" && msg.inputSource === "panel";
+  if (!isRemote && !isLocalPanelSelf) return;
   if (msg.targetId !== s.participantId) return;
   if (msg.hasReply || msg.dispatched) return;
   if (state.dispatchedIds.has(msg.messageId) || state.autoFailedIds.has(msg.messageId) || state.declinedIds.has(msg.messageId)) return;
   if (msg.status === "declined" || msg.status === "target_disabled") return;
-  if (!s.settings.allowRemoteTrigger) return;
-  if (!s.settings.autoRunSafe || s.settings.securityMode !== "safe_chat") return;
+  if (isRemote) {
+    if (!s.settings.allowRemoteTrigger) return;
+    if (!s.settings.autoRunSafe || s.settings.securityMode !== "safe_chat") return;
+  }
   if (!isDispatchOwner()) return;
   // Wait briefly for all prompt attachments to finish arriving before auto-dispatching.
   if ((msg.expectedArtifacts ?? 0) > (msg.artifacts?.length ?? 0) && Date.now() - msg.ts < 8000) {
@@ -1009,7 +1011,7 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
     return;
   }
   const ok = await dispatchToHostConversation(msg.text ?? "", {
-    isRemote: true,
+    isRemote,
     messageId: msg.messageId,
     senderHandle: msg.senderHandle
   });
@@ -1385,18 +1387,29 @@ function bindSetupEvents(): void {
     state.errorMessage = null;
     render();
     try {
+      const ownerKind = state.canSendMessage
+        ? "attached_chat"
+        : state.snapshot.sidecarDispatchAvailable
+          ? "sidecar"
+          : undefined;
+      const ownerArgs = {
+        ...(ownerKind ? { ownerKind } : {}),
+        ...(ownerKind === "attached_chat" ? { panelId: PANEL_ID } : {})
+      };
       if (state.mode === "create") {
         await callAppTool("handshake_create_room", {
           password,
           ...(handle ? { handle } : {}),
-          ...(relayUrl ? { relayUrl } : {})
+          ...(relayUrl ? { relayUrl } : {}),
+          ...ownerArgs
         });
       } else {
         await callAppTool("handshake_join_room", {
           roomCode,
           password,
           ...(handle ? { handle } : {}),
-          ...(relayUrl ? { relayUrl } : {})
+          ...(relayUrl ? { relayUrl } : {}),
+          ...ownerArgs
         });
       }
       await hydrate();
@@ -1683,19 +1696,20 @@ async function sendComposerMessage(): Promise<void> {
     });
     if (res.routedToSelf) {
       if (!isDispatchOwner()) {
-        state.errorMessage =
-          state.canSendMessage && state.snapshot.ownerKind === "attached_chat"
-            ? t().viewerOnlyBanner
-            : t().chatNotStartedError;
+        if (!canExecuteLocally()) {
+          state.errorMessage = t().chatNotStartedError;
+        }
       } else {
         const claim = await callAppTool<{ claimed: boolean }>("app_mark_dispatched", {
           messageId: res.messageId,
           panelId: PANEL_ID
         }).catch(() => ({ claimed: false }));
         if (claim.claimed) {
+          state.dispatchedIds.add(res.messageId);
           // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
           const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
           if (!ok) {
+            state.dispatchedIds.delete(res.messageId);
             await callAppTool("app_mark_dispatched", { messageId: res.messageId, release: true }).catch(() => {});
             state.errorMessage = t().localDispatchError;
           }
@@ -1720,7 +1734,6 @@ async function hydrate(): Promise<void> {
       canSendMessage: state.canSendMessage
     });
     state.snapshot = snap;
-    state.errorMessage = null;
     if (snap.roomCode) {
       void ensureRoomConversationIfNeeded();
     }
