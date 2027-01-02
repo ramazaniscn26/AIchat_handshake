@@ -996,12 +996,22 @@ export class RelayClient {
   }
 
   canCreateSidecarConversation(): boolean {
+    if (this.session?.ownerKind === "sidecar") {
+      return true;
+    }
     if (
       this.session?.ownerKind === "attached_chat" &&
       this.session.ownerPanelId &&
       this.isPanelLive(this.session.ownerPanelId)
     ) {
       return false;
+    }
+    if (!this.session?.ownerKind) {
+      for (const [panelId, info] of this.panels.entries()) {
+        if (info.mode === "attached_chat" && this.isPanelLive(panelId)) {
+          return false;
+        }
+      }
     }
     return true;
   }
@@ -1010,11 +1020,7 @@ export class RelayClient {
     if (!this.session) {
       return { bound: false, reason: "no_room" };
     }
-    if (
-      this.session.ownerKind === "attached_chat" &&
-      this.session.ownerPanelId &&
-      this.isPanelLive(this.session.ownerPanelId)
-    ) {
+    if (!this.canCreateSidecarConversation()) {
       return { bound: false, reason: "owned_by_chat" };
     }
     this.session.ownerKind = "sidecar";

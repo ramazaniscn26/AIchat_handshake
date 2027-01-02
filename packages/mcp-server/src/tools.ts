@@ -18,7 +18,8 @@ import {
 import {
   isDispatcherAvailable,
   requestDispatchPrompt,
-  requestEnsureRoomConversation
+  requestEnsureRoomConversation,
+  type EnsureRoomConversationResult
 } from "./dispatch-bridge.js";
 import type { RelayClient } from "./relay-client.js";
 
@@ -59,6 +60,7 @@ function errorResult(err: unknown) {
 }
 
 export function registerHandshakeTools(server: McpServer, client: RelayClient): void {
+  const ensureRoomInFlight = new Map<string, Promise<EnsureRoomConversationResult>>();
   // Single self-contained SEP-1865 MCP App UI resource.
   registerAppResource(
     server,
@@ -779,12 +781,20 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
           ownedByChat: true
         });
       }
+      const roomCode = snap.roomCode.trim().toUpperCase();
       try {
-        const res = await requestEnsureRoomConversation(
-          client.store.dataDir,
-          snap.roomCode,
-          snap.assignedHandle
-        );
+        let pending = ensureRoomInFlight.get(roomCode);
+        if (!pending) {
+          pending = requestEnsureRoomConversation(
+            client.store.dataDir,
+            roomCode,
+            snap.assignedHandle
+          ).finally(() => {
+            ensureRoomInFlight.delete(roomCode);
+          });
+          ensureRoomInFlight.set(roomCode, pending);
+        }
+        const res = await pending;
         if (res.ok && res.conversationId) {
           client.bindSidecarOwner(res.conversationId);
         }
@@ -821,6 +831,19 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
           mode: "new",
           error: "Antigravity sidecar dispatcher is not running."
         });
+      }
+      if (!client.canCreateSidecarConversation()) {
+        return textResult("owned by chat", {
+          ok: false,
+          conversationId: null,
+          mode: "reused",
+          ownedByChat: true
+        });
+      }
+      const roomCode = snap.roomCode.trim().toUpperCase();
+      const inFlightEnsure = ensureRoomInFlight.get(roomCode);
+      if (inFlightEnsure) {
+        await inFlightEnsure.catch(() => {});
       }
       let claimedHere = false;
       if (!args.alreadyClaimed) {

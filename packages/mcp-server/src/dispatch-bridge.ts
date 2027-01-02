@@ -90,7 +90,8 @@ export function clearRoomConversation(dataDir: string, roomCode: string): void {
   if (isDispatcherAvailable(dataDir)) {
     try {
       const id = `cls_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-      atomicWriteJson(path.join(dataDir, "dispatch_queue", `${id}.json`), {
+      const queueName = `${Date.now().toString().padStart(15, "0")}_${id}.json`;
+      atomicWriteJson(path.join(dataDir, "dispatch_queue", queueName), {
         id,
         kind: "close_room",
         roomCode: key
@@ -107,7 +108,8 @@ export async function enqueueAndWait<T>(
   timeoutMs = 15_000
 ): Promise<T> {
   const id = `dsp_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  const queuePath = path.join(dataDir, "dispatch_queue", `${id}.json`);
+  const queueName = `${Date.now().toString().padStart(15, "0")}_${id}.json`;
+  const queuePath = path.join(dataDir, "dispatch_queue", queueName);
   const resultPath = path.join(dataDir, "dispatch_results", `${id}.json`);
 
   fs.mkdirSync(path.join(dataDir, "dispatch_results"), { recursive: true, mode: 0o700 });

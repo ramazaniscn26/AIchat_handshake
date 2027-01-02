@@ -579,7 +579,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.5" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.6.6" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -1458,8 +1458,10 @@ function bindRoomEvents(): void {
     }
   });
   document.getElementById("btn-leave-room")?.addEventListener("click", async () => {
+    const leavingRoomCode = state.snapshot.roomCode;
     try {
       await callAppTool("handshake_leave_room", { closeRoom: state.snapshot.role === "host" });
+      if (leavingRoomCode) state.ensuredRooms.delete(leavingRoomCode);
       await hydrate();
     } catch (err) {
       state.errorMessage = err instanceof Error ? err.message : String(err);

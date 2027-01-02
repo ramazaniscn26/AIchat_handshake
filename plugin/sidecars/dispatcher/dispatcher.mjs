@@ -103,10 +103,26 @@ function runAgentApi(agentApiBin, args) {
   };
 }
 
-function runNewConversation(agentApiBin, promptText) {
-  const first = runAgentApi(agentApiBin, ["new-conversation", `--model=${FAST_MODEL}`, "--", promptText]);
-  if (!first.ok && /--model|model/i.test(`${first.stderr}\n${first.stdout}`)) {
-    return runAgentApi(agentApiBin, ["new-conversation", "--", promptText]);
+function runNewConversation(agentApiBin, promptText, title) {
+  const args = ["new-conversation", `--model=${FAST_MODEL}`];
+  if (title) {
+    args.push(`--title=${title}`);
+  }
+  args.push("--", promptText);
+  const first = runAgentApi(agentApiBin, args);
+  if (!first.ok) {
+    const errText = `${first.stderr}\n${first.stdout}`;
+    const badTitle = /--title|unknown flag.*title/i.test(errText);
+    const badModel = /--model|unknown flag.*model|invalid.*model/i.test(errText);
+    if (badTitle && !badModel) {
+      return runAgentApi(agentApiBin, ["new-conversation", `--model=${FAST_MODEL}`, "--", promptText]);
+    }
+    if (badModel && !badTitle && title) {
+      return runAgentApi(agentApiBin, ["new-conversation", `--title=${title}`, "--", promptText]);
+    }
+    if (badModel || badTitle) {
+      return runAgentApi(agentApiBin, ["new-conversation", "--", promptText]);
+    }
   }
   return first;
 }
@@ -123,33 +139,114 @@ function isLoopbackLsAddress(addr) {
   }
 }
 
-async function listAntigravityConversations(pageSize = 100) {
+async function listAntigravityConversations(pageSize = 100, maxPages = 10) {
   const addr = (process.env.ANTIGRAVITY_LS_ADDRESS || "").trim();
   const csrf = (process.env.ANTIGRAVITY_CSRF_TOKEN || "").trim();
   if (!addr || !csrf || !isLoopbackLsAddress(addr)) return null;
-  try {
-    const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Connect-Protocol-Version": "1",
-        "x-antigravity-csrf-token": csrf
-      },
-      body: JSON.stringify({ pageSize, includeArchived: true }),
-      signal: AbortSignal.timeout(3000)
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data?.conversations) ? data.conversations : null;
-  } catch {
-    return null;
+  const projectId = (process.env.ANTIGRAVITY_PROJECT_ID || "").trim();
+  const all = [];
+  const seenTokens = new Set();
+  let pageToken = "";
+
+  for (let page = 0; page < maxPages; page++) {
+    try {
+      const body = {
+        pageSize,
+        includeArchived: true,
+        ...(projectId ? { projectId } : {}),
+        ...(pageToken ? { pageToken } : {})
+      };
+      const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1",
+          "x-antigravity-csrf-token": csrf
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) return page === 0 ? null : all;
+      const data = await res.json();
+      if (Array.isArray(data?.conversations)) {
+        all.push(...data.conversations);
+      }
+      const next = typeof data?.nextPageToken === "string" ? data.nextPageToken.trim() : "";
+      if (!next || seenTokens.has(next)) break;
+      seenTokens.add(next);
+      pageToken = next;
+    } catch {
+      return page === 0 ? null : all;
+    }
   }
+  return all;
 }
 
-async function lookupLatestConversationId() {
-  const list = await listAntigravityConversations(5);
-  const id = list?.[0]?.id;
-  return typeof id === "string" && id.length > 0 ? id : null;
+async function lookupConversationId(roomCode, convTitle) {
+  const list = await listAntigravityConversations(20, 1);
+  if (!Array.isArray(list) || list.length === 0) return null;
+  for (const conv of list) {
+    const id = conv?.id;
+    if (typeof id !== "string" || !id) continue;
+    const titleMatch = Boolean(convTitle) && conv?.annotations?.title === convTitle;
+    const summaryMatch =
+      Boolean(roomCode) &&
+      typeof conv?.state?.summary === "string" &&
+      conv.state.summary.includes(roomCode);
+    if (titleMatch || summaryMatch) {
+      return id;
+    }
+  }
+  const latestId = list[0]?.id;
+  return typeof latestId === "string" && latestId.length > 0 ? latestId : null;
+}
+
+async function resolveCreatedConversationId(initialId, roomCode, convTitle) {
+  if (initialId) return initialId;
+  for (let i = 0; i < 3; i++) {
+    const found = await lookupConversationId(roomCode, convTitle);
+    if (found) return found;
+    if (i < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return null;
+}
+
+async function conversationExists(agentApiBin, convId) {
+  const addr = (process.env.ANTIGRAVITY_LS_ADDRESS || "").trim();
+  const csrf = (process.env.ANTIGRAVITY_CSRF_TOKEN || "").trim();
+  if (addr && csrf && isLoopbackLsAddress(addr)) {
+    try {
+      const res = await fetch(`http://${addr}/product.v1.ConversationService/GetConversation`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Connect-Protocol-Version": "1",
+          "x-antigravity-csrf-token": csrf
+        },
+        body: JSON.stringify({ conversationId: convId }),
+        signal: AbortSignal.timeout(3000)
+      });
+      if (res.ok) return true;
+      if (res.status === 404) return false;
+      try {
+        const body = await res.json();
+        if (body?.code === "not_found") return false;
+      } catch {
+        // ignore JSON parse error
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  const res = runAgentApi(agentApiBin, ["get-conversation-metadata", convId]);
+  if (res.ok) return true;
+  if (/not\s*found|does not exist|no such/i.test(`${res.stderr}\n${res.stdout}`)) {
+    return false;
+  }
+  return null;
 }
 
 async function setConversationTitle(convId, title) {
@@ -177,7 +274,14 @@ async function setConversationTitle(convId, title) {
 }
 
 async function allocateNextRoomNumber(store) {
-  const list = await listAntigravityConversations(100);
+  let maxActiveInStore = 0;
+  for (const entry of Object.values(store.rooms || {})) {
+    const n = entry?.roomNumber;
+    if (typeof n === "number" && Number.isFinite(n) && n > maxActiveInStore) {
+      maxActiveInStore = n;
+    }
+  }
+  const list = await listAntigravityConversations(100, 10);
   if (Array.isArray(list)) {
     let maxFromApi = 0;
     for (const conv of list) {
@@ -193,13 +297,13 @@ async function allocateNextRoomNumber(store) {
         }
       }
     }
-    return maxFromApi + 1;
+    return Math.max(maxFromApi, maxActiveInStore) + 1;
   }
   const prev =
     typeof store.lastRoomNumber === "number" && store.lastRoomNumber >= 0
       ? store.lastRoomNumber
       : 0;
-  return prev + 1;
+  return Math.max(prev, maxActiveInStore) + 1;
 }
 
 function main() {
@@ -272,9 +376,15 @@ function main() {
           : "antigravity";
 
       const store = loadRoomConvs();
-      const existing = store.rooms[roomCode]?.conversationId;
-      if (typeof existing === "string" && existing) {
-        return { ok: true, conversationId: existing, created: false };
+      const existingEntry = store.rooms[roomCode];
+      if (typeof existingEntry?.conversationId === "string" && existingEntry.conversationId) {
+        return {
+          ok: true,
+          conversationId: existingEntry.conversationId,
+          created: false,
+          ...(existingEntry.roomNumber ? { roomNumber: existingEntry.roomNumber } : {}),
+          ...(existingEntry.title ? { title: existingEntry.title } : {})
+        };
       }
 
       const roomNum = await allocateNextRoomNumber(store);
@@ -284,9 +394,9 @@ function main() {
         `Session starting (${convTitle}) — AIchat_handshake room ${roomCode} (@${handle}) is linked to this conversation. Do not call any tools; reply concisely with: "Session started — Room ${roomCode} ready."`
       ].join("\n");
 
-      const res = runNewConversation(agentApiBin, initPrompt);
+      const res = runNewConversation(agentApiBin, initPrompt, convTitle);
       if (res.ok) {
-        const convId = res.conversationId || (await lookupLatestConversationId());
+        const convId = await resolveCreatedConversationId(res.conversationId, roomCode, convTitle);
         if (convId) {
           await setConversationTitle(convId, convTitle);
         }
@@ -337,20 +447,43 @@ function main() {
           text
         ]);
         if (!sendRes.ok) {
-          sendRes = runAgentApi(agentApiBin, ["send-message", existingConvId, text]);
+          const errText = `${sendRes.stderr}\n${sendRes.stdout}`;
+          if (/--as-user|unknown flag/i.test(errText)) {
+            sendRes = runAgentApi(agentApiBin, ["send-message", existingConvId, text]);
+          } else {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            sendRes = runAgentApi(agentApiBin, [
+              "send-message",
+              "--as-user",
+              existingConvId,
+              text
+            ]);
+          }
         }
         if (sendRes.ok) {
           store.rooms[roomCode].updatedAt = Date.now();
           atomicWriteJson(roomConvsPath, store);
           return { ok: true, conversationId: existingConvId, mode: "reused" };
         }
+        const exists = await conversationExists(agentApiBin, existingConvId);
+        if (exists !== false) {
+          return {
+            ok: false,
+            conversationId: existingConvId,
+            mode: "reused",
+            error: (sendRes.stderr || sendRes.stdout || "agentapi send-message failed")
+              .trim()
+              .slice(0, 300)
+          };
+        }
       }
 
       const roomNum = await allocateNextRoomNumber(store);
       const convTitle = `AIchat Handshake Room Init ${roomNum}`;
-      const fallbackRes = runNewConversation(agentApiBin, text);
-      const convId =
-        fallbackRes.conversationId || (fallbackRes.ok ? await lookupLatestConversationId() : null);
+      const fallbackRes = runNewConversation(agentApiBin, text, convTitle);
+      const convId = fallbackRes.ok
+        ? await resolveCreatedConversationId(fallbackRes.conversationId, roomCode, convTitle)
+        : null;
       if (fallbackRes.ok && convId) {
         await setConversationTitle(convId, convTitle);
       }

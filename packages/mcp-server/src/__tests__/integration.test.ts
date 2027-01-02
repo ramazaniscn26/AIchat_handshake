@@ -299,8 +299,15 @@ process.exit(1);
       import.meta.dirname,
       "../../../../plugin/sidecars/dispatcher/dispatcher.mjs"
     );
+    const isolatedEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin
+    };
+    delete isolatedEnv.ANTIGRAVITY_LS_ADDRESS;
+    delete isolatedEnv.ANTIGRAVITY_CSRF_TOKEN;
+    delete isolatedEnv.ANTIGRAVITY_PROJECT_ID;
     dispatcherProc = spawn(process.execPath, [dispatcherScript, "--data-dir", dataDir], {
-      env: { ...process.env, AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin },
+      env: isolatedEnv,
       stdio: ["ignore", "pipe", "pipe"]
     });
 
@@ -354,8 +361,13 @@ process.exit(1);
       .map((line) => JSON.parse(line) as string[]);
     expect(calls.length).toBe(3);
     expect(calls.filter((c) => c[0] === "new-conversation").length).toBe(1);
-    expect(calls[0].slice(0, 3)).toEqual(["new-conversation", "--model=flash", "--"]);
-    expect(calls[0][3]).toContain("Session starting");
+    expect(calls[0].slice(0, 4)).toEqual([
+      "new-conversation",
+      "--model=flash",
+      "--title=AIchat Handshake Room Init 1",
+      "--"
+    ]);
+    expect(calls[0][4]).toContain("Session starting");
     expect(calls[1].slice(0, 3)).toEqual([
       "send-message",
       "--as-user",
@@ -721,6 +733,7 @@ process.exit(1);
     const dataDir = makeTempDir("hsk-num-");
     tempDirs.push(dataDir);
     const updatedTitles: Array<{ conversationId: string; title: string }> = [];
+    const seenProjectIds: Array<string | undefined> = [];
 
     const mockLs = http.createServer((req, res) => {
       let body = "";
@@ -728,14 +741,30 @@ process.exit(1);
       req.on("end", () => {
         res.writeHead(200, { "content-type": "application/json" });
         if (req.url?.includes("ListConversations")) {
-          const existing = [
-            { id: "conv-old-1", annotations: { title: "AIchat Handshake Room Init 1" } },
-            ...updatedTitles.map((u) => ({
-              id: u.conversationId,
-              annotations: { title: u.title }
-            }))
-          ];
-          res.end(JSON.stringify({ conversations: existing }));
+          const parsed = JSON.parse(body || "{}") as {
+            projectId?: string;
+            pageToken?: string;
+          };
+          seenProjectIds.push(parsed.projectId);
+          if (parsed.pageToken === "page-2") {
+            const page2 = [
+              { id: "conv-old-3", annotations: { title: "AIchat Handshake Room Init 3" } },
+              ...updatedTitles.map((u) => ({
+                id: u.conversationId,
+                annotations: { title: u.title }
+              }))
+            ];
+            res.end(JSON.stringify({ conversations: page2 }));
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              conversations: [
+                { id: "conv-old-1", annotations: { title: "AIchat Handshake Room Init 1" } }
+              ],
+              nextPageToken: "page-2"
+            })
+          );
           return;
         }
         if (req.url?.includes("UpdateConversation")) {
@@ -781,7 +810,8 @@ console.log("Created conversation 22222222-3333-4444-5555-66666666660" + n);
         ...process.env,
         AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin,
         ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
-        ANTIGRAVITY_CSRF_TOKEN: "test-csrf"
+        ANTIGRAVITY_CSRF_TOKEN: "test-csrf",
+        ANTIGRAVITY_PROJECT_ID: "proj-dispatcher"
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -796,13 +826,21 @@ console.log("Created conversation 22222222-3333-4444-5555-66666666660" + n);
       const r2 = await requestEnsureRoomConversation(dataDir, "HSK-NUM2-2B", "anti");
       expect(r2.ok).toBe(true);
 
+      expect(seenProjectIds.length).toBeGreaterThanOrEqual(4);
+      expect(seenProjectIds.every((id) => id === "proj-dispatcher")).toBe(true);
       expect(updatedTitles.map((u) => u.title)).toEqual([
-        "AIchat Handshake Room Init 2",
-        "AIchat Handshake Room Init 3"
+        "AIchat Handshake Room Init 4",
+        "AIchat Handshake Room Init 5"
       ]);
-      const rawLog = fs.readFileSync(logPath, "utf8");
-      expect(rawLog).toContain("AIchat Handshake Room Init 2");
-      expect(rawLog).toContain("AIchat Handshake Room Init 3");
+      const calls = fs
+        .readFileSync(logPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as string[]);
+      expect(calls[0]).toContain("--title=AIchat Handshake Room Init 4");
+      expect(calls[1]).toContain("--title=AIchat Handshake Room Init 5");
+      expect(calls[0][4]).toContain("AIchat Handshake Room Init 4");
+      expect(calls[1][4]).toContain("AIchat Handshake Room Init 5");
     } finally {
       await new Promise<void>((resolve) => mockLs.close(() => resolve()));
     }
@@ -1069,5 +1107,157 @@ process.on("SIGINT", stop);
     const otherReg = guest.registerPanel({ panelId: "pnl_other", mode: "attached_chat" });
     expect(otherReg.ownerPanelId).toBe("pnl_own");
     expect(otherReg.isOwner).toBe(false);
+  });
+
+  it("guarantees strictly 1 conversation per room across concurrent ensures and transient send-message failures", async () => {
+    const http = await import("node:http");
+    const dataDir = makeTempDir("hsk-once-");
+    tempDirs.push(dataDir);
+    const activeConvs = new Map<string, string>();
+    const deletedConvs = new Set<string>();
+    const failSendFlag = path.join(dataDir, "fail-send.flag");
+
+    const mockLs = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const parsed = JSON.parse(body || "{}") as {
+          conversationId?: string;
+          annotations?: { title?: string };
+        };
+        if (req.url?.includes("ListConversations")) {
+          res.writeHead(200, { "content-type": "application/json" });
+          const conversations = Array.from(activeConvs.entries()).map(([id, title]) => ({
+            id,
+            annotations: { title }
+          }));
+          res.end(JSON.stringify({ conversations }));
+          return;
+        }
+        if (req.url?.includes("UpdateConversation")) {
+          if (parsed.conversationId && parsed.annotations?.title && !deletedConvs.has(parsed.conversationId)) {
+            activeConvs.set(parsed.conversationId, parsed.annotations.title);
+          }
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({}));
+          return;
+        }
+        if (req.url?.includes("GetConversation")) {
+          const cid = parsed.conversationId ?? "";
+          if (!cid || deletedConvs.has(cid) || !activeConvs.has(cid)) {
+            res.writeHead(404, { "content-type": "application/json" });
+            res.end(JSON.stringify({ code: "not_found", message: "Conversation not found" }));
+            return;
+          }
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id: cid, annotations: { title: activeConvs.get(cid) } }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end("{}");
+      });
+    });
+    await new Promise<void>((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
+    const port = (mockLs.address() as { port: number }).port;
+
+    const logPath = path.join(dataDir, "mock-agentapi.log");
+    const mockBin = path.join(dataDir, "mock-agentapi.mjs");
+    fs.writeFileSync(
+      mockBin,
+      `#!/usr/bin/env node
+import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(args) + "\\n");
+if (args[0] === "new-conversation") {
+  const lines = fs.readFileSync(${JSON.stringify(logPath)}, "utf8").trim().split("\\n");
+  const n = lines.filter((l) => JSON.parse(l)[0] === "new-conversation").length;
+  console.log("Created conversation 33333333-4444-5555-6666-77777777770" + n);
+  process.exit(0);
+}
+if (args[0] === "send-message") {
+  if (fs.existsSync(${JSON.stringify(failSendFlag)})) {
+    console.error("transient rpc error");
+    process.exit(1);
+  }
+  console.log("Sent");
+  process.exit(0);
+}
+process.exit(1);
+`,
+      { mode: 0o755 }
+    );
+
+    const dispatcherScript = path.resolve(
+      import.meta.dirname,
+      "../../../../plugin/sidecars/dispatcher/dispatcher.mjs"
+    );
+    dispatcherProc = spawn(process.execPath, [dispatcherScript, "--data-dir", dataDir], {
+      env: {
+        ...process.env,
+        AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin,
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
+        ANTIGRAVITY_CSRF_TOKEN: "test-csrf",
+        ANTIGRAVITY_PROJECT_ID: "proj-once"
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    try {
+      const deadline = Date.now() + 5000;
+      while (!isDispatcherAvailable(dataDir) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+
+      // 1. Concurrent ensure calls spawn strictly 1 numbered conversation.
+      const [e1, e2] = await Promise.all([
+        requestEnsureRoomConversation(dataDir, "HSK-ONCE-1A", "anti"),
+        requestEnsureRoomConversation(dataDir, "HSK-ONCE-1A", "anti")
+      ]);
+      expect(e1.ok).toBe(true);
+      expect(e2.ok).toBe(true);
+      expect(e1.conversationId).toBe(e2.conversationId);
+      expect(e1.conversationId).toBe("33333333-4444-5555-6666-777777777701");
+
+      const readNewCalls = () =>
+        fs
+          .readFileSync(logPath, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l) as string[])
+          .filter((c) => c[0] === "new-conversation");
+      expect(readNewCalls().length).toBe(1);
+      expect(readNewCalls()[0]).toContain("--title=AIchat Handshake Room Init 1");
+
+      // 2. Transient send-message failure while conversation still exists must NOT create a duplicate.
+      fs.writeFileSync(failSendFlag, "1", "utf8");
+      const failedDispatch = await requestDispatchPrompt(dataDir, {
+        roomCode: "HSK-ONCE-1A",
+        messageId: "prm_fail1",
+        isRemote: false,
+        senderHandle: "anti",
+        text: "[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_fail1]\nhi"
+      });
+      expect(failedDispatch.ok).toBe(false);
+      expect(failedDispatch.mode).toBe("reused");
+      expect(failedDispatch.conversationId).toBe("33333333-4444-5555-6666-777777777701");
+      expect(readNewCalls().length).toBe(1);
+
+      // 3. Only when send-message fails AND GetConversation confirms deletion (404) is a replacement numbered chat created.
+      deletedConvs.add("33333333-4444-5555-6666-777777777701");
+      const replacement = await requestDispatchPrompt(dataDir, {
+        roomCode: "HSK-ONCE-1A",
+        messageId: "prm_rep1",
+        isRemote: false,
+        senderHandle: "anti",
+        text: "[AICHAT_HANDSHAKE_LOCAL_PROMPT messageId=prm_rep1]\nhi again"
+      });
+      expect(replacement.ok).toBe(true);
+      expect(replacement.mode).toBe("new");
+      expect(replacement.conversationId).toBe("33333333-4444-5555-6666-777777777702");
+      expect(readNewCalls().length).toBe(2);
+      expect(readNewCalls()[1]).toContain("--title=AIchat Handshake Room Init 2");
+    } finally {
+      await new Promise<void>((resolve) => mockLs.close(() => resolve()));
+    }
   });
 });
