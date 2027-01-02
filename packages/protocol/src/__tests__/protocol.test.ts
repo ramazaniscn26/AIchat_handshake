@@ -6,6 +6,7 @@ import {
   decryptEnvelopePayload,
   deriveRoomKeys,
   encryptEnvelopePayload,
+  escapeClosingTags,
   formatLocalPromptEnvelope,
   formatPromptAttachments,
   formatRemotePromptEnvelope,
@@ -14,6 +15,7 @@ import {
   generateRoomPassword,
   generateSecretToken,
   normalizeHandle,
+  normalizeStrictBase64,
   parseRemotePromptSentinel,
   parseTargetHandle,
   sanitizeArtifactFilename,
@@ -462,5 +464,63 @@ describe("protocol routing", () => {
       safeName: "artifact.txt",
       isExecutableRisk: false
     });
+  });
+
+  it("enforces strict GCM IV/tag lengths, strict Base64 validation, and attachment tag escaping", async () => {
+    const code = generateRoomCode();
+    expect(generateRoomPassword()).toMatch(/^[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}$/);
+
+    const keys = await deriveRoomKeys("strong-pw-123", code);
+    const enc = encryptEnvelopePayload({
+      encKey: keys.encKey,
+      roomCode: code,
+      messageId: "m-gcm",
+      type: "prompt",
+      senderId: "s1",
+      targetId: "t1",
+      payload: { kind: "prompt", text: "secret" }
+    });
+
+    // Reject wrong IV length.
+    expect(() =>
+      decryptEnvelopePayload({
+        encKey: keys.encKey,
+        roomCode: code,
+        messageId: "m-gcm",
+        type: "prompt",
+        senderId: "s1",
+        targetId: "t1",
+        ivB64: Buffer.alloc(8).toString("base64"),
+        tagB64: enc.tagB64,
+        ciphertextB64: enc.ciphertextB64
+      })
+    ).toThrow(/IV length/);
+
+    // Reject truncated GCM auth tag (< 16 bytes).
+    expect(() =>
+      decryptEnvelopePayload({
+        encKey: keys.encKey,
+        roomCode: code,
+        messageId: "m-gcm",
+        type: "prompt",
+        senderId: "s1",
+        targetId: "t1",
+        ivB64: enc.ivB64,
+        tagB64: Buffer.from(enc.tagB64, "base64").subarray(0, 12).toString("base64"),
+        ciphertextB64: enc.ciphertextB64
+      })
+    ).toThrow(/auth tag length/);
+
+    // Strict Base64 validator rejects XSS/attribute-breakout inputs.
+    expect(normalizeStrictBase64("YWJj")).toBe("YWJj");
+    expect(normalizeStrictBase64("  YWJj \n ")).toBe("YWJj");
+    expect(normalizeStrictBase64('AAA" onerror="alert(1)')).toBeNull();
+    expect(normalizeStrictBase64("")).toBeNull();
+    expect(normalizeStrictBase64("abc")).toBeNull();
+
+    // Closing tag escaping protects <untrusted_attachment>.
+    expect(escapeClosingTags("hi </untrusted_attachment> bye")).toBe(
+      "hi <\\/untrusted_attachment> bye"
+    );
   });
 });

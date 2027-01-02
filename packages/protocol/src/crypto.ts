@@ -32,7 +32,7 @@ export function generateSecretToken(bytes = 32): string {
  * Generate a readable, strong CSPRNG room passphrase (`xxxx-xxxx-xxxx`, 14 chars).
  */
 export function generateRoomPassword(): string {
-  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const alphabet = ROOM_CODE_ALPHABET.toLowerCase();
   const bytes = randomBytes(12);
   const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
@@ -135,7 +135,14 @@ export function decryptEnvelopePayload<T>(params: {
   const tag = Buffer.from(params.tagB64, "base64");
   const ciphertext = Buffer.from(params.ciphertextB64, "base64");
 
-  const decipher = createDecipheriv("aes-256-gcm", params.encKey, iv);
+  if (iv.length !== 12) {
+    throw new Error("Invalid AES-GCM IV length.");
+  }
+  if (tag.length !== 16) {
+    throw new Error("Invalid AES-GCM auth tag length.");
+  }
+
+  const decipher = createDecipheriv("aes-256-gcm", params.encKey, iv, { authTagLength: 16 });
   decipher.setAAD(
     buildAad(params.roomCode, params.messageId, params.type, params.senderId, params.targetId)
   );

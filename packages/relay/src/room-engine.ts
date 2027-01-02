@@ -31,6 +31,7 @@ interface StoredParticipant {
   disconnectedAt?: number;
   socketId?: string;
   lastIpHash: string;
+  recentEventTimestamps: number[];
   graceTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -62,6 +63,8 @@ export interface RoomEngineOptions {
   maxHistoryBytes?: number;
   maxFailedJoinsPerMin?: number;
   failedJoinWindowMs?: number;
+  maxEventsPerParticipantPer10s?: number;
+  eventRateWindowMs?: number;
   initialHistoryPage?: number;
   initialHistoryMaxBytes?: number;
 }
@@ -124,6 +127,9 @@ export class RoomEngine {
       maxHistoryBytes: options.maxHistoryBytes ?? LIMITS.maxHistoryBytes,
       maxFailedJoinsPerMin: options.maxFailedJoinsPerMin ?? LIMITS.maxFailedJoinsPerMin,
       failedJoinWindowMs: options.failedJoinWindowMs ?? LIMITS.failedJoinWindowMs,
+      maxEventsPerParticipantPer10s:
+        options.maxEventsPerParticipantPer10s ?? LIMITS.maxEventsPerParticipantPer10s,
+      eventRateWindowMs: options.eventRateWindowMs ?? LIMITS.eventRateWindowMs,
       initialHistoryPage: options.initialHistoryPage ?? LIMITS.initialHistoryPage,
       initialHistoryMaxBytes: options.initialHistoryMaxBytes ?? LIMITS.initialHistoryMaxBytes
     };
@@ -328,7 +334,8 @@ export class RoomEngine {
       online: true,
       joinedAt: now,
       socketId: conn.id,
-      lastIpHash: ipHash
+      lastIpHash: ipHash,
+      recentEventTimestamps: []
     };
 
     const room: RelayRoom = {
@@ -485,7 +492,8 @@ export class RoomEngine {
         online: true,
         joinedAt: now,
         socketId: conn.id,
-        lastIpHash: ipHash
+        lastIpHash: ipHash,
+        recentEventTimestamps: []
       };
       room.participants.set(participantId, participant);
     }
@@ -561,6 +569,20 @@ export class RoomEngine {
     if (!ctx) return;
     const { room, participant } = ctx;
 
+    const now = Date.now();
+    participant.recentEventTimestamps = participant.recentEventTimestamps.filter(
+      (ts) => now - ts < this.opts.eventRateWindowMs
+    );
+    if (participant.recentEventTimestamps.length >= this.opts.maxEventsPerParticipantPer10s) {
+      this.sendError(
+        conn,
+        "RATE_LIMITED",
+        "Publishing too many events. Slow down and try again.",
+        frame.requestId
+      );
+      return;
+    }
+
     const env = frame.envelope;
     if (
       !env ||
@@ -574,6 +596,7 @@ export class RoomEngine {
       this.sendError(conn, "INVALID_FRAME", "Invalid encrypted envelope.", frame.requestId);
       return;
     }
+    participant.recentEventTimestamps.push(now);
 
     // Fail fast if a prompt targets an offline participant.
     if (env.type === "prompt") {

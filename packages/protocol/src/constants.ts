@@ -24,6 +24,8 @@ export const LIMITS = {
   maxArtifactsPerReply: 4,
   maxFailedJoinsPerMin: 5,
   failedJoinWindowMs: 60 * 1000,
+  maxEventsPerParticipantPer10s: 60,
+  eventRateWindowMs: 10 * 1000,
   minPasswordLength: 8,
   maxRooms: 500,
   maxCreatesPerIpPerMin: 10,

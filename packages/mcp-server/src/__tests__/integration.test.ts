@@ -715,4 +715,243 @@ process.exit(1);
     expect(rebound.ownerPanelId).toBe("pnl_B");
     expect(rebound.isOwner).toBe(true);
   });
+
+  it("allocates sequential numbered room titles from ListConversations and calls UpdateConversation", async () => {
+    const http = await import("node:http");
+    const dataDir = makeTempDir("hsk-num-");
+    tempDirs.push(dataDir);
+    const updatedTitles: Array<{ conversationId: string; title: string }> = [];
+
+    const mockLs = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        if (req.url?.includes("ListConversations")) {
+          const existing = [
+            { id: "conv-old-1", annotations: { title: "AIchat Handshake Room Init 1" } },
+            ...updatedTitles.map((u) => ({
+              id: u.conversationId,
+              annotations: { title: u.title }
+            }))
+          ];
+          res.end(JSON.stringify({ conversations: existing }));
+          return;
+        }
+        if (req.url?.includes("UpdateConversation")) {
+          const parsed = JSON.parse(body) as {
+            conversationId: string;
+            annotations?: { title?: string };
+          };
+          if (parsed.annotations?.title) {
+            updatedTitles.push({
+              conversationId: parsed.conversationId,
+              title: parsed.annotations.title
+            });
+          }
+          res.end(JSON.stringify({}));
+          return;
+        }
+        res.end("{}");
+      });
+    });
+    await new Promise<void>((resolve) => mockLs.listen(0, "127.0.0.1", resolve));
+    const port = (mockLs.address() as { port: number }).port;
+
+    const logPath = path.join(dataDir, "mock-agentapi.log");
+    const mockBin = path.join(dataDir, "mock-agentapi.mjs");
+    fs.writeFileSync(
+      mockBin,
+      `#!/usr/bin/env node
+import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(args) + "\\n");
+const n = fs.readFileSync(${JSON.stringify(logPath)}, "utf8").trim().split("\\n").length;
+console.log("Created conversation 22222222-3333-4444-5555-66666666660" + n);
+`,
+      { mode: 0o755 }
+    );
+
+    const dispatcherScript = path.resolve(
+      import.meta.dirname,
+      "../../../../plugin/sidecars/dispatcher/dispatcher.mjs"
+    );
+    dispatcherProc = spawn(process.execPath, [dispatcherScript, "--data-dir", dataDir], {
+      env: {
+        ...process.env,
+        AICHAT_HANDSHAKE_AGENTAPI_BIN: mockBin,
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
+        ANTIGRAVITY_CSRF_TOKEN: "test-csrf"
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    try {
+      const deadline = Date.now() + 5000;
+      while (!isDispatcherAvailable(dataDir) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const r1 = await requestEnsureRoomConversation(dataDir, "HSK-NUM1-1A", "anti");
+      expect(r1.ok).toBe(true);
+      const r2 = await requestEnsureRoomConversation(dataDir, "HSK-NUM2-2B", "anti");
+      expect(r2.ok).toBe(true);
+
+      expect(updatedTitles.map((u) => u.title)).toEqual([
+        "AIchat Handshake Room Init 2",
+        "AIchat Handshake Room Init 3"
+      ]);
+      const rawLog = fs.readFileSync(logPath, "utf8");
+      expect(rawLog).toContain("AIchat Handshake Room Init 2");
+      expect(rawLog).toContain("AIchat Handshake Room Init 3");
+    } finally {
+      await new Promise<void>((resolve) => mockLs.close(() => resolve()));
+    }
+  });
+
+  it("drops invalid/XSS Base64 artifacts, ignores spoofed replies, and expires stale sessions", async () => {
+    const WebSocket = (await import("ws")).default;
+    const { deriveRoomKeys, encryptEnvelopePayload, generateSecretToken } = await import(
+      "@aichat-handshake/protocol"
+    );
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-sec-host-");
+    const guestDir = makeTempDir("hsk-sec-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
+
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "claude"
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Host sends prompt targeting @claude.
+    const promptRes = await host.sendPrompt({ text: "@claude hello", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Connect a third rogue guest who knows the room password and attempts XSS artifact + spoofed reply.
+    const keys = await deriveRoomKeys("strong-pw-1234", created.roomCode);
+    const rogueWs = new WebSocket(`${relay.url}?room=${created.roomCode}`);
+    await new Promise<void>((resolve) => rogueWs.once("open", resolve));
+    rogueWs.send(
+      JSON.stringify({
+        type: "join_room",
+        roomCode: created.roomCode,
+        roomAuthHash: keys.roomAuthHash,
+        participantToken: generateSecretToken(),
+        handle: "mallory",
+        displayName: "Mallory",
+        clientType: "unknown"
+      })
+    );
+    const rogueJoined = await new Promise<{ participantId: string }>((resolve) => {
+      rogueWs.on("message", (d) => {
+        const f = JSON.parse(d.toString("utf8"));
+        if (f.type === "room_joined") resolve(f);
+      });
+    });
+
+    const xssPayload = {
+      kind: "artifact",
+      artifactId: "art_xss",
+      parentMessageId: promptRes.messageId,
+      promptMessageId: promptRes.messageId,
+      name: "evil.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+      contentBase64: 'AAA" onerror="alert(1)',
+      index: 0,
+      total: 1
+    };
+    rogueWs.send(
+      JSON.stringify({
+        type: "publish_event",
+        envelope: {
+          v: 1,
+          roomCode: created.roomCode,
+          messageId: "art_xss",
+          type: "artifact",
+          senderId: rogueJoined.participantId,
+          senderHandle: "mallory",
+          targetId: created.participantId,
+          targetHandle: "anti",
+          ts: Date.now(),
+          ...encryptEnvelopePayload({
+            encKey: keys.encKey,
+            roomCode: created.roomCode,
+            messageId: "art_xss",
+            type: "artifact",
+            senderId: rogueJoined.participantId,
+            targetId: created.participantId,
+            payload: xssPayload
+          })
+        }
+      })
+    );
+
+    const spoofReplyPayload = {
+      kind: "reply",
+      promptMessageId: promptRes.messageId,
+      text: "SPOOFED_BY_MALLORY",
+      expectedArtifacts: 0
+    };
+    rogueWs.send(
+      JSON.stringify({
+        type: "publish_event",
+        envelope: {
+          v: 1,
+          roomCode: created.roomCode,
+          messageId: "rpl_spoof",
+          type: "reply",
+          senderId: rogueJoined.participantId,
+          senderHandle: "mallory",
+          targetId: created.participantId,
+          targetHandle: "anti",
+          ts: Date.now(),
+          ...encryptEnvelopePayload({
+            encKey: keys.encKey,
+            roomCode: created.roomCode,
+            messageId: "rpl_spoof",
+            type: "reply",
+            senderId: rogueJoined.participantId,
+            targetId: created.participantId,
+            payload: spoofReplyPayload
+          })
+        }
+      })
+    );
+
+    await new Promise((r) => setTimeout(r, 100));
+    rogueWs.close();
+
+    // Host must have dropped both the XSS artifact and Mallory's spoofed reply.
+    expect(() => host!.getAttachment("art_xss")).toThrow();
+    expect(
+      host.getSnapshot().messages.some((m) => m.text === "SPOOFED_BY_MALLORY")
+    ).toBe(false);
+
+    // Expired persisted session (>24h old) is cleared on loadSession().
+    const staleDir = makeTempDir("hsk-stale-");
+    tempDirs.push(staleDir);
+    const staleStore = new StateStore(staleDir, "antigravity");
+    staleStore.saveSession({
+      relayUrl: relay.url,
+      roomCode: created.roomCode,
+      roomAuthHash: keys.roomAuthHash,
+      encKeyB64: keys.encKey.toString("base64"),
+      participantToken: generateSecretToken(),
+      participantId: "p_old",
+      assignedHandle: "anti",
+      displayName: "anti",
+      role: "host",
+      hostParticipantId: "p_old",
+      savedAt: Date.now() - 25 * 60 * 60 * 1000
+    });
+    expect(staleStore.loadSession()).toBeNull();
+    expect(fs.existsSync(staleStore.activeSessionPath)).toBe(false);
+  });
 });

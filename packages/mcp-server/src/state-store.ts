@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { SecurityMode, SecuritySettings } from "@aichat-handshake/protocol";
+import { LIMITS, type SecurityMode, type SecuritySettings } from "@aichat-handshake/protocol";
 
 export interface PendingRemotePromptRecord {
   messageId: string;
@@ -48,7 +48,7 @@ export interface PersistedSessionRecord {
 
 function atomicWriteJson(filePath: string, data: unknown): void {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
   fs.renameSync(tmpPath, filePath);
@@ -74,7 +74,12 @@ export class StateStore {
 
   constructor(dataDir: string, clientType: string) {
     this.dataDir = path.resolve(dataDir);
-    fs.mkdirSync(this.dataDir, { recursive: true });
+    fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(this.dataDir, 0o700);
+    } catch {
+      // ignore if filesystem does not support chmod
+    }
     this.settingsPath = path.join(this.dataDir, "settings.json");
     this.pendingPromptsPath = path.join(this.dataDir, "pending_remote_prompts.json");
     this.activeTurnsPath = path.join(this.dataDir, "active_remote_turn.json");
@@ -202,6 +207,11 @@ export class StateStore {
     ) {
       return null;
     }
+    const savedAt = typeof loaded.savedAt === "number" ? loaded.savedAt : Date.now();
+    if (Date.now() - savedAt > LIMITS.roomIdleTtlMs) {
+      this.clearSession();
+      return null;
+    }
     return {
       relayUrl: loaded.relayUrl,
       roomCode: loaded.roomCode,
@@ -216,7 +226,7 @@ export class StateStore {
       displayName: typeof loaded.displayName === "string" ? loaded.displayName : loaded.assignedHandle,
       role: loaded.role,
       hostParticipantId: loaded.hostParticipantId,
-      savedAt: typeof loaded.savedAt === "number" ? loaded.savedAt : Date.now(),
+      savedAt,
       ...(typeof loaded.lastSyncedMessageId === "string"
         ? { lastSyncedMessageId: loaded.lastSyncedMessageId }
         : {}),

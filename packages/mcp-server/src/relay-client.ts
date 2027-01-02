@@ -14,6 +14,7 @@ import {
   generateRoomPassword,
   generateSecretToken,
   normalizeHandle,
+  normalizeStrictBase64,
   parseTargetHandle,
   sha256Hex,
   validateRelayUrl,
@@ -1955,20 +1956,45 @@ export class RelayClient {
       return;
     }
 
+    if (!payload || typeof payload !== "object" || payload.kind !== env.type) {
+      return;
+    }
+
     if (payload.kind === "artifact") {
+      if (typeof payload.artifactId !== "string" || !payload.artifactId) return;
+      if (this.artifactById.has(payload.artifactId)) return;
+      const cleanB64 =
+        typeof payload.contentBase64 === "string"
+          ? normalizeStrictBase64(payload.contentBase64)
+          : null;
+      if (!cleanB64) return;
+      const rawBytes = Buffer.from(cleanB64, "base64");
+      if (rawBytes.byteLength > LIMITS.maxArtifactBytes) return;
+
+      const parent = this.messageById.get(payload.parentMessageId);
+      if (parent) {
+        if (parent.senderId !== env.senderId) return;
+        if (parent.artifacts.length >= LIMITS.maxArtifactsPerReply) return;
+      }
+
       const artifact: DecryptedArtifact = {
         artifactId: payload.artifactId,
         parentMessageId: payload.parentMessageId,
         promptMessageId: payload.promptMessageId,
         name: payload.name,
         mimeType: payload.mimeType,
-        sizeBytes: payload.sizeBytes,
-        contentBase64: payload.contentBase64,
+        sizeBytes: rawBytes.byteLength,
+        contentBase64: cleanB64,
         senderHandle: env.senderHandle,
         ts: env.ts
       };
       this.artifactById.set(artifact.artifactId, artifact);
-      const parent = this.messageById.get(payload.parentMessageId);
+      const maxArtifactsCached = LIMITS.maxHistoryEnvelopes * LIMITS.maxArtifactsPerReply;
+      while (this.artifactById.size > maxArtifactsCached) {
+        const oldestKey = this.artifactById.keys().next().value;
+        if (!oldestKey) break;
+        this.artifactById.delete(oldestKey);
+      }
       if (parent && !parent.artifacts.some((a) => a.artifactId === artifact.artifactId)) {
         parent.artifacts.push(artifact);
       }
@@ -1979,10 +2005,10 @@ export class RelayClient {
 
     if (payload.kind === "status") {
       const prompt = this.messageById.get(payload.promptMessageId);
-      if (prompt) {
-        prompt.status = payload.status;
-        if (payload.detail) prompt.statusDetail = payload.detail;
-      }
+      if (!prompt) return;
+      if (env.senderId !== prompt.targetId && env.senderId !== prompt.senderId) return;
+      prompt.status = payload.status;
+      if (payload.detail) prompt.statusDetail = payload.detail;
       this.emitLocalEvent("status", {
         promptMessageId: payload.promptMessageId,
         status: payload.status,
@@ -2066,6 +2092,13 @@ export class RelayClient {
     }
 
     if (payload.kind === "reply") {
+      const prompt = this.messageById.get(payload.promptMessageId);
+      if (prompt && env.senderId !== prompt.targetId) {
+        return;
+      }
+      if (this.replyByPromptId.has(payload.promptMessageId)) {
+        return;
+      }
       const record: LocalMessageRecord = {
         seq: env.seq,
         messageId: env.messageId,
@@ -2123,6 +2156,9 @@ export class RelayClient {
       const removed = this.messages.shift();
       if (removed) {
         this.messageById.delete(removed.messageId);
+        for (const art of removed.artifacts) {
+          this.artifactById.delete(art.artifactId);
+        }
       }
     }
   }

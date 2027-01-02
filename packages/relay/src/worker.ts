@@ -46,6 +46,7 @@ interface CFDurableObjectNamespace {
 
 export interface WorkerEnv {
   ROOMS: CFDurableObjectNamespace;
+  ALLOW_BROWSER_ORIGIN?: string;
 }
 
 interface StoredParticipant extends ParticipantInfo {
@@ -66,6 +67,9 @@ interface PersistedRoomMeta {
   failedJoinsByIp: Record<string, number[]>;
   seqOrder: number[];
   seqToMessageId: Record<string, string>;
+  historyBytes?: number;
+  seqByteSizes?: Record<string, number>;
+  recentEventTimestampsByParticipant?: Record<string, number[]>;
 }
 
 const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
@@ -431,7 +435,19 @@ export class HandshakeRoomDO {
 
       delete meta.failedJoinsByIp[ipHash];
       const participantMap = await storage.list<StoredParticipant>({ prefix: "participant:" });
-      const allParticipants = Array.from(participantMap.values());
+      const allParticipants: StoredParticipant[] = [];
+      for (const p of participantMap.values()) {
+        if (
+          p.role === "guest" &&
+          !p.online &&
+          typeof p.disconnectedAt === "number" &&
+          now - p.disconnectedAt >= LIMITS.guestGraceMs
+        ) {
+          await storage.delete(`participant:${p.id}`);
+          continue;
+        }
+        allParticipants.push(p);
+      }
       const existing = allParticipants.find((p) =>
         timingSafeEqualHexWeb(p.participantTokenHash, tokenHash)
       );
@@ -557,6 +573,24 @@ export class HandshakeRoomDO {
     }
 
     if (type === "publish_event") {
+      const now = Date.now();
+      const rateMap = meta.recentEventTimestampsByParticipant ?? {};
+      const recentEvents = (rateMap[sender.id] ?? []).filter(
+        (ts) => now - ts < LIMITS.eventRateWindowMs
+      );
+      if (recentEvents.length >= LIMITS.maxEventsPerParticipantPer10s) {
+        rateMap[sender.id] = recentEvents;
+        meta.recentEventTimestampsByParticipant = rateMap;
+        await storage.put("meta", meta);
+        sendFrame(ws, {
+          type: "error",
+          requestId,
+          code: "RATE_LIMITED",
+          message: "Publishing too many events. Slow down and try again."
+        });
+        return;
+      }
+
       const env = frame.envelope as EncryptedEnvelope | undefined;
       if (
         !env ||
@@ -586,21 +620,37 @@ export class HandshakeRoomDO {
         }
       }
 
+      recentEvents.push(now);
+      rateMap[sender.id] = recentEvents;
+      meta.recentEventTimestampsByParticipant = rateMap;
+
       const seq = meta.nextSeq++;
       const stamped: EncryptedEnvelope = {
         ...env,
         seq,
         senderId: sender.id,
         senderHandle: sender.handle,
-        ts: env.ts || Date.now()
+        ts: env.ts || now
       };
-      await putChunkedEnvelope(storage, seq, JSON.stringify(stamped));
+      const serialized = JSON.stringify(stamped);
+      const byteSize = new TextEncoder().encode(serialized).byteLength;
+      await putChunkedEnvelope(storage, seq, serialized);
       meta.seqOrder.push(seq);
       meta.seqToMessageId[String(seq)] = stamped.messageId;
-      meta.lastActivityAt = Date.now();
-      while (meta.seqOrder.length > LIMITS.maxHistoryEnvelopes) {
+      const seqSizes = meta.seqByteSizes ?? {};
+      seqSizes[String(seq)] = byteSize;
+      meta.seqByteSizes = seqSizes;
+      meta.historyBytes = (meta.historyBytes ?? 0) + byteSize;
+      meta.lastActivityAt = now;
+      while (
+        meta.seqOrder.length > LIMITS.maxHistoryEnvelopes ||
+        (meta.historyBytes ?? 0) > LIMITS.maxHistoryBytes
+      ) {
         const oldest = meta.seqOrder.shift();
         if (oldest !== undefined) {
+          const oldestSize = seqSizes[String(oldest)] ?? 0;
+          delete seqSizes[String(oldest)];
+          meta.historyBytes = Math.max(0, (meta.historyBytes ?? 0) - oldestSize);
           delete meta.seqToMessageId[String(oldest)];
           await deleteChunkedEnvelope(storage, oldest);
         }
@@ -691,6 +741,14 @@ export default {
       );
     }
     if (url.pathname === "/ws") {
+      const origin = (request.headers.get("Origin") ?? "").trim();
+      const allowedOrigin = (env.ALLOW_BROWSER_ORIGIN ?? "").trim();
+      if (origin && origin !== allowedOrigin) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden origin." }),
+          { status: 403, headers: { "content-type": "application/json; charset=utf-8" } }
+        );
+      }
       const roomCode = (url.searchParams.get("room") ?? "").toUpperCase();
       if (!ROOM_CODE_REGEX.test(roomCode)) {
         return new Response(

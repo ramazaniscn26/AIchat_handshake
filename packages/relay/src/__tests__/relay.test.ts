@@ -464,4 +464,68 @@ describe("relay server", () => {
       await relayCap.close();
     }
   });
+
+  it("blocks cross-origin browser WebSocket upgrades and enforces publish_event rate limiting", async () => {
+    relay = await startRelayServer({
+      port: 0,
+      engineOptions: { maxEventsPerParticipantPer10s: 2, eventRateWindowMs: 10_000 }
+    });
+
+    // Browser Origin header is rejected with HTTP 403 on upgrade.
+    await expect(
+      createTestSocket(relay.url, { Origin: "https://evil.example.com" })
+    ).rejects.toThrow(/403/);
+
+    const roomCode = generateRoomCode();
+    const keys = await deriveRoomKeys("pw-strong-123", roomCode);
+    const host = await createTestSocket(`${relay.url}?room=${roomCode}`);
+    host.send({
+      type: "create_room",
+      roomCode,
+      roomAuthHash: keys.roomAuthHash,
+      hostControlTokenHash: sha256Hex(generateSecretToken()),
+      participantTokenHash: sha256Hex(generateSecretToken()),
+      handle: "host",
+      displayName: "Host",
+      clientType: "antigravity"
+    });
+    const created = (await host.nextFrame((f) => f.type === "room_created")) as Extract<
+      ServerFrame,
+      { type: "room_created" }
+    >;
+
+    const publishStatus = async (id: string) => {
+      const enc = encryptEnvelopePayload({
+        encKey: keys.encKey,
+        roomCode,
+        messageId: id,
+        type: "status",
+        senderId: created.participantId,
+        targetId: created.participantId,
+        payload: { kind: "status", promptMessageId: "x", status: "executing" }
+      });
+      host.send({
+        type: "publish_event",
+        envelope: {
+          v: 1,
+          roomCode,
+          messageId: id,
+          type: "status",
+          senderId: created.participantId,
+          senderHandle: "host",
+          targetId: created.participantId,
+          targetHandle: "host",
+          ts: Date.now(),
+          ...enc
+        }
+      });
+      return host.nextFrame((f) => f.type === "event_ack" || f.type === "error");
+    };
+
+    expect((await publishStatus("ev-1")).type).toBe("event_ack");
+    expect((await publishStatus("ev-2")).type).toBe("event_ack");
+    const floodErr = (await publishStatus("ev-3")) as Extract<ServerFrame, { type: "error" }>;
+    expect(floodErr.code).toBe("RATE_LIMITED");
+    await host.close();
+  });
 });

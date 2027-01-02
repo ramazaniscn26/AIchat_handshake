@@ -61,6 +61,13 @@ export async function startRelayServer(
       socket.destroy();
       return;
     }
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+    const allowedOrigin = (process.env.ALLOW_BROWSER_ORIGIN || "").trim();
+    if (origin && origin !== allowedOrigin) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });

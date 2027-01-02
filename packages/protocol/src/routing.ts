@@ -123,12 +123,24 @@ export const SAFE_INLINE_IMAGE_MIME_TYPES = new Set([
   "image/gif"
 ]);
 
-function escapeClosingTags(text: string): string {
+export function escapeClosingTags(text: string): string {
   return text
     .replace(/<\/untrusted_room_history_delta>/gi, "<\\/untrusted_room_history_delta>")
     .replace(/<\/untrusted_remote_prompt>/gi, "<\\/untrusted_remote_prompt>")
     .replace(/<\/untrusted_attachments>/gi, "<\\/untrusted_attachments>")
     .replace(/<\/untrusted_attachment>/gi, "<\\/untrusted_attachment>");
+}
+
+/**
+ * Normalize and strictly validate a standard Base64 string (rejects HTML/XSS
+ * characters, malformed padding, or empty inputs).
+ */
+export function normalizeStrictBase64(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.replace(/\s+/g, "");
+  if (!cleaned || cleaned.length % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) return null;
+  return cleaned;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   SAFE_INLINE_IMAGE_MIME_TYPES,
   formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
+  normalizeStrictBase64,
   parseTargetHandle,
   sanitizeArtifactFilename,
   type DecryptedArtifact,
@@ -578,7 +579,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.2" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.6.3" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -1036,9 +1037,10 @@ function updateTargetPreview(): void {
 function renderArtifactCard(art: DecryptedArtifact): string {
   const kb = (art.sizeBytes / 1024).toFixed(1);
   const mime = art.mimeType.toLowerCase().split(";")[0].trim();
-  const isSafeImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(mime) && Boolean(art.contentBase64);
+  const safeB64 = normalizeStrictBase64(art.contentBase64);
+  const isSafeImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(mime) && Boolean(safeB64);
   const imgHtml = isSafeImage
-    ? `<img class="artifact-preview-img" src="data:${escapeHtml(mime)};base64,${art.contentBase64}" alt="${escapeHtml(art.name)}" />`
+    ? `<img class="artifact-preview-img" src="data:${escapeHtml(mime)};base64,${escapeHtml(safeB64!)}" alt="${escapeHtml(art.name)}" />`
     : "";
   return `
     <div class="artifact-card">
@@ -1312,7 +1314,7 @@ function render(): void {
                 .map((att) => {
                   const kb = (att.sizeBytes / 1024).toFixed(1);
                   const thumb = att.isImage
-                    ? `<img class="pending-thumb" src="data:${escapeHtml(att.mimeType)};base64,${att.contentBase64}" alt="${escapeHtml(att.name)}" />`
+                    ? `<img class="pending-thumb" src="data:${escapeHtml(att.mimeType)};base64,${escapeHtml(att.contentBase64)}" alt="${escapeHtml(att.name)}" />`
                     : `<span>📄</span>`;
                   return `<span class="pending-chip">
                     ${thumb}

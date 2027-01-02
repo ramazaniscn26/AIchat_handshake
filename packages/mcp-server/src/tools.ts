@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
   ROOM_CODE_REGEX,
+  escapeClosingTags,
   formatPromptAttachments,
   formatRoomHistoryDelta
 } from "@aichat-handshake/protocol";
@@ -454,7 +455,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
             content: [
               {
                 type: "text" as const,
-                text: `${header}\n\n<untrusted_attachment>\n${res.decodedText ?? ""}\n</untrusted_attachment>`
+                text: `${header}\n\n<untrusted_attachment>\n${escapeClosingTags(res.decodedText ?? "")}\n</untrusted_attachment>`
               }
             ]
           };

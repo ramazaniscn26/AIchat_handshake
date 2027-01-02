@@ -111,10 +111,22 @@ function runNewConversation(agentApiBin, promptText) {
   return first;
 }
 
-async function lookupLatestConversationId() {
+const ROOM_INIT_TITLE_RE = /^AIchat Handshake Room Init\s+(\d+)\b/i;
+
+function isLoopbackLsAddress(addr) {
+  try {
+    const parsed = new URL(`http://${addr}`);
+    const host = parsed.hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+async function listAntigravityConversations(pageSize = 100) {
   const addr = (process.env.ANTIGRAVITY_LS_ADDRESS || "").trim();
   const csrf = (process.env.ANTIGRAVITY_CSRF_TOKEN || "").trim();
-  if (!addr || !csrf) return null;
+  if (!addr || !csrf || !isLoopbackLsAddress(addr)) return null;
   try {
     const res = await fetch(`http://${addr}/product.v1.ConversationService/ListConversations`, {
       method: "POST",
@@ -123,16 +135,71 @@ async function lookupLatestConversationId() {
         "Connect-Protocol-Version": "1",
         "x-antigravity-csrf-token": csrf
       },
-      body: JSON.stringify({ pageSize: 5 }),
+      body: JSON.stringify({ pageSize, includeArchived: true }),
       signal: AbortSignal.timeout(3000)
     });
     if (!res.ok) return null;
     const data = await res.json();
-    const id = data?.conversations?.[0]?.id;
-    return typeof id === "string" && id.length > 0 ? id : null;
+    return Array.isArray(data?.conversations) ? data.conversations : null;
   } catch {
     return null;
   }
+}
+
+async function lookupLatestConversationId() {
+  const list = await listAntigravityConversations(5);
+  const id = list?.[0]?.id;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+async function setConversationTitle(convId, title) {
+  const addr = (process.env.ANTIGRAVITY_LS_ADDRESS || "").trim();
+  const csrf = (process.env.ANTIGRAVITY_CSRF_TOKEN || "").trim();
+  if (!addr || !csrf || !convId || !title || !isLoopbackLsAddress(addr)) return false;
+  try {
+    const res = await fetch(`http://${addr}/product.v1.ConversationService/UpdateConversation`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+        "x-antigravity-csrf-token": csrf
+      },
+      body: JSON.stringify({
+        conversationId: convId,
+        annotations: { title }
+      }),
+      signal: AbortSignal.timeout(3000)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function allocateNextRoomNumber(store) {
+  const list = await listAntigravityConversations(100);
+  if (Array.isArray(list)) {
+    let maxFromApi = 0;
+    for (const conv of list) {
+      const candidates = [conv?.annotations?.title, conv?.state?.summary];
+      for (const candidate of candidates) {
+        if (typeof candidate !== "string") continue;
+        const match = candidate.trim().match(ROOM_INIT_TITLE_RE);
+        if (match) {
+          const n = Number.parseInt(match[1], 10);
+          if (Number.isFinite(n) && n > maxFromApi) {
+            maxFromApi = n;
+          }
+        }
+      }
+    }
+    return maxFromApi + 1;
+  }
+  const prev =
+    typeof store.lastRoomNumber === "number" && store.lastRoomNumber >= 0
+      ? store.lastRoomNumber
+      : 0;
+  return prev + 1;
 }
 
 function main() {
@@ -210,25 +277,33 @@ function main() {
         return { ok: true, conversationId: existing, created: false };
       }
 
+      const roomNum = await allocateNextRoomNumber(store);
+      const convTitle = `AIchat Handshake Room Init ${roomNum}`;
       const initPrompt = [
         `[AICHAT_HANDSHAKE_ROOM_INIT roomCode=${roomCode}]`,
-        `Session starting — AIchat_handshake room ${roomCode} (@${handle}) is linked to this conversation. Do not call any tools; reply concisely with: "Session started — Room ${roomCode} ready."`
+        `Session starting (${convTitle}) — AIchat_handshake room ${roomCode} (@${handle}) is linked to this conversation. Do not call any tools; reply concisely with: "Session started — Room ${roomCode} ready."`
       ].join("\n");
 
       const res = runNewConversation(agentApiBin, initPrompt);
       if (res.ok) {
         const convId = res.conversationId || (await lookupLatestConversationId());
+        if (convId) {
+          await setConversationTitle(convId, convTitle);
+        }
         const now = Date.now();
+        store.lastRoomNumber = roomNum;
         store.rooms[roomCode] = {
           conversationId: convId || null,
+          roomNumber: roomNum,
+          title: convTitle,
           createdAt: now,
           updatedAt: now
         };
         atomicWriteJson(roomConvsPath, store);
         if (convId) {
-          console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} conv=${convId}`);
+          console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} title="${convTitle}" conv=${convId}`);
         }
-        return { ok: true, conversationId: convId || null, created: true };
+        return { ok: true, conversationId: convId || null, created: true, roomNumber: roomNum, title: convTitle };
       }
 
       return {
@@ -271,18 +346,26 @@ function main() {
         }
       }
 
+      const roomNum = await allocateNextRoomNumber(store);
+      const convTitle = `AIchat Handshake Room Init ${roomNum}`;
       const fallbackRes = runNewConversation(agentApiBin, text);
       const convId =
         fallbackRes.conversationId || (fallbackRes.ok ? await lookupLatestConversationId() : null);
+      if (fallbackRes.ok && convId) {
+        await setConversationTitle(convId, convTitle);
+      }
       if (fallbackRes.ok && ROOM_CODE_RE.test(roomCode) && convId) {
         const now = Date.now();
+        store.lastRoomNumber = roomNum;
         store.rooms[roomCode] = {
           conversationId: convId,
+          roomNumber: roomNum,
+          title: convTitle,
           createdAt: store.rooms[roomCode]?.createdAt ?? now,
           updatedAt: now
         };
         atomicWriteJson(roomConvsPath, store);
-        console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} conv=${convId}`);
+        console.error(`[aichat-handshake-dispatcher] linked room=${roomCode} title="${convTitle}" conv=${convId}`);
       }
       return {
         ok: fallbackRes.ok,
