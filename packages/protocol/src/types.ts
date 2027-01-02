@@ -58,6 +58,7 @@ export interface PromptPayload {
   text: string;
   inputSource: InputSource;
   matchedMention: string | null;
+  expectedArtifacts?: number;
 }
 
 export interface ReplyPayload {
@@ -279,4 +280,23 @@ export interface RoutingResult {
 export interface ParsedSentinel {
   messageId: string;
   senderHandle: string;
+}
+
+export interface ContextDeltaEntry {
+  messageId: string;
+  type: "prompt" | "reply";
+  senderHandle: string;
+  targetHandle: string;
+  text: string;
+  ts: number;
+  artifactNames?: string[];
+}
+
+export interface PromptAttachmentSummary {
+  artifactId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  inlineText?: string;
+  isImage?: boolean;
 }

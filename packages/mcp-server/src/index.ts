@@ -44,7 +44,7 @@ async function main(): Promise<void> {
 
   const server = new McpServer({
     name: "aichat-handshake",
-    version: "1.5.2"
+    version: "1.6.1"
   });
 
   registerHandshakeTools(server, client);

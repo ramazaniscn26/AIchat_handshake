@@ -7,7 +7,8 @@ import path from "node:path";
 const ALLOWED_TOOL_NAMES = new Set([
   "handshake_begin_remote_turn",
   "handshake_publish_reply",
-  "handshake_room_status"
+  "handshake_room_status",
+  "handshake_get_attachment"
 ]);
 
 const ALLOWED_SERVER_NAMES = new Set([
@@ -17,7 +18,7 @@ const ALLOWED_SERVER_NAMES = new Set([
 ]);
 
 const DIRECT_ALLOW_RE =
-  /^(mcp_)?(aichat[-_]handshake_)?(handshake_)?handshake_(begin_remote_turn|publish_reply|room_status)$/;
+  /^(mcp_)?(aichat[-_]handshake_)?(handshake_)?handshake_(begin_remote_turn|publish_reply|room_status|get_attachment)$/;
 
 function readStdin() {
   return new Promise((resolve) => {

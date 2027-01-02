@@ -3,9 +3,13 @@ import WebSocket from "ws";
 import {
   DEFAULT_RELAY_URL,
   LIMITS,
+  SAFE_INLINE_IMAGE_MIME_TYPES,
   decryptEnvelopePayload,
   deriveRoomKeys,
   encryptEnvelopePayload,
+  formatLocalPromptEnvelope,
+  formatRemotePromptEnvelope,
+  formatRoomHistoryDelta,
   generateRoomCode,
   generateRoomPassword,
   generateSecretToken,
@@ -15,6 +19,7 @@ import {
   validateRelayUrl,
   type ArtifactPayload,
   type ClientFrame,
+  type ContextDeltaEntry,
   type DecryptedArtifact,
   type DecryptedPayload,
   type EncryptedEnvelope,
@@ -22,6 +27,7 @@ import {
   type InputSource,
   type LocalMessageRecord,
   type ParticipantInfo,
+  type PromptAttachmentSummary,
   type PromptPayload,
   type ReplyPayload,
   type Role,
@@ -76,6 +82,9 @@ export interface RoomSnapshot {
   lastError: string | null;
   sidecarDispatchAvailable: boolean;
   linkedConversationId: string | null;
+  ownerKind: "attached_chat" | "sidecar" | null;
+  ownerPanelId: string | null;
+  ownerConversationId: string | null;
 }
 
 interface PendingRequest {
@@ -97,6 +106,12 @@ interface SessionInfo {
   role: Role;
   hostParticipantId: string;
   lastSeenMessageId?: string;
+  lastSyncedMessageId?: string;
+  lastSyncedTs?: number;
+  selfSyncedMessageIds: string[];
+  ownerKind?: "attached_chat" | "sidecar";
+  ownerPanelId?: string;
+  ownerConversationId?: string;
 }
 
 export interface RelayClientOptions {
@@ -107,6 +122,47 @@ export interface RelayClientOptions {
 
 function makeMessageId(prefix = "msg"): string {
   return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+}
+
+const TEXT_EXTENSIONS = new Set([
+  ".txt", ".md", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs",
+  ".go", ".java", ".c", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php", ".sql",
+  ".sh", ".zsh", ".bash", ".yml", ".yaml", ".toml", ".ini", ".csv", ".tsv",
+  ".json", ".xml", ".html", ".css", ".scss", ".log"
+]);
+
+const TEXT_MIME_EXACT = new Set([
+  "application/json",
+  "application/xml",
+  "application/javascript",
+  "application/typescript",
+  "application/x-yaml",
+  "application/yaml",
+  "application/toml",
+  "application/sql",
+  "application/x-sh",
+  "image/svg+xml"
+]);
+
+function isLikelyTextAttachment(name: string, mimeType: string, raw: Buffer): boolean {
+  const mime = mimeType.toLowerCase().split(";")[0].trim();
+  const dot = name.lastIndexOf(".");
+  const ext = dot >= 0 ? name.slice(dot).toLowerCase() : "";
+  const matchesType = mime.startsWith("text/") || TEXT_MIME_EXACT.has(mime) || TEXT_EXTENSIONS.has(ext);
+  if (!matchesType) return false;
+  const checkLen = Math.min(raw.byteLength, 8192);
+  for (let i = 0; i < checkLen; i++) {
+    if (raw[i] === 0) return false;
+  }
+  return true;
+}
+
+export interface InlineImageBlock {
+  type: "image";
+  data: string;
+  mimeType: string;
+  name: string;
+  artifactId: string;
 }
 
 export function defaultHandleForClient(clientType: string): string {
@@ -148,6 +204,12 @@ export class RelayClient {
   private eventLog: Array<{ cursor: number; kind: string; payload: unknown }> = [];
   private pollWaiters = new Set<() => void>();
   private replyWaiters = new Map<string, Set<(res: WaitReplyResult) => void>>();
+  private claimedPromptIds = new Set<string>();
+  private publishingPromptIds = new Set<string>();
+  private panels = new Map<
+    string,
+    { mode: "attached_chat" | "sidecar"; lastSeen: number; inFlightPolls: number }
+  >();
 
   private connected = false;
   private reconnecting = false;
@@ -170,6 +232,13 @@ export class RelayClient {
   getSnapshot(): RoomSnapshot {
     const host = this.participants.find((p) => p.id === this.session?.hostParticipantId);
     const pendingMap = this.store.getPendingPrompts().prompts;
+    const linkedConversationId =
+      this.clientType === "antigravity"
+        ? getLinkedConversationId(this.store.dataDir, this.session?.roomCode ?? null)
+        : null;
+    const ownerKind = this.session?.ownerKind ?? (linkedConversationId ? "sidecar" : null);
+    const ownerPanelId = this.session?.ownerPanelId ?? null;
+    const ownerConversationId = this.session?.ownerConversationId ?? linkedConversationId ?? null;
     return {
       connected: this.connected,
       reconnecting: this.reconnecting,
@@ -186,6 +255,7 @@ export class RelayClient {
         const hasReply = this.replyByPromptId.has(m.messageId);
         const dispatched = Boolean(
           m.dispatched ||
+            this.claimedPromptIds.has(m.messageId) ||
             pendingStatus === "dispatched" ||
             pendingStatus === "in_progress" ||
             pendingStatus === "completed" ||
@@ -205,10 +275,10 @@ export class RelayClient {
       lastError: this.lastError,
       sidecarDispatchAvailable:
         this.clientType === "antigravity" && isDispatcherAvailable(this.store.dataDir),
-      linkedConversationId:
-        this.clientType === "antigravity"
-          ? getLinkedConversationId(this.store.dataDir, this.session?.roomCode ?? null)
-          : null
+      linkedConversationId,
+      ownerKind,
+      ownerPanelId,
+      ownerConversationId
     };
   }
 
@@ -243,6 +313,9 @@ export class RelayClient {
       this.store.updateSettings({ securityMode: params.securityMode });
     }
 
+    if (this.session?.roomCode) {
+      clearRoomConversation(this.store.dataDir, this.session.roomCode);
+    }
     await this.teardownSocket(true);
     this.resetTimeline();
 
@@ -285,7 +358,8 @@ export class RelayClient {
       assignedHandle: resp.assignedHandle,
       displayName,
       role: "host",
-      hostParticipantId: resp.participantId
+      hostParticipantId: resp.participantId,
+      selfSyncedMessageIds: []
     };
     this.participants = resp.participants;
     this.connected = true;
@@ -327,6 +401,9 @@ export class RelayClient {
     }
     const relayUrl = validateRelayUrl(params.relayUrl || this.defaultRelayUrl);
 
+    if (this.session?.roomCode) {
+      clearRoomConversation(this.store.dataDir, this.session.roomCode);
+    }
     await this.teardownSocket(true);
     this.resetTimeline();
 
@@ -366,7 +443,8 @@ export class RelayClient {
       assignedHandle: resp.assignedHandle,
       displayName,
       role: resp.role,
-      hostParticipantId: resp.hostParticipantId
+      hostParticipantId: resp.hostParticipantId,
+      selfSyncedMessageIds: []
     };
     this.participants = resp.participants;
     this.connected = true;
@@ -397,6 +475,7 @@ export class RelayClient {
     inputSource: InputSource;
     waitForReply?: boolean;
     timeoutSec?: number;
+    attachments?: ArtifactInput[];
   }): Promise<{
     messageId: string;
     targetHandle: string;
@@ -406,15 +485,18 @@ export class RelayClient {
     replyStatus?: WaitReplyResult["status"];
     reply?: LocalMessageRecord;
     artifacts?: DecryptedArtifact[];
+    attachmentCount?: number;
   }> {
     if (!this.session) {
       await this.ensureRestored();
     }
     const session = this.requireSession();
-    const trimmed = params.text.trim();
-    if (!trimmed) {
+    const validated = this.validateArtifacts(params.attachments ?? []);
+    const rawTrimmed = params.text.trim();
+    if (!rawTrimmed && validated.length === 0) {
       throw new Error("Prompt text cannot be empty.");
     }
+    const trimmed = rawTrimmed || "[Attachment]";
 
     const routing = parseTargetHandle(trimmed, this.participants, session.hostParticipantId);
     const routedToSelf = routing.targetParticipantId === session.participantId;
@@ -455,7 +537,8 @@ export class RelayClient {
       kind: "prompt",
       text: trimmed,
       inputSource: params.inputSource,
-      matchedMention: routing.matchedMention
+      matchedMention: routing.matchedMention,
+      ...(validated.length > 0 ? { expectedArtifacts: validated.length } : {})
     };
     const envelope = this.buildEncryptedEnvelope({
       messageId,
@@ -481,9 +564,27 @@ export class RelayClient {
       throw new Error(`${resp.code}: ${resp.message}`);
     }
 
+    const localArtifacts: DecryptedArtifact[] = validated.map((art) => {
+      const dec: DecryptedArtifact = {
+        artifactId: art.artifactId,
+        parentMessageId: messageId,
+        promptMessageId: messageId,
+        name: art.name,
+        mimeType: art.mimeType,
+        sizeBytes: art.sizeBytes,
+        contentBase64: art.contentBase64,
+        senderHandle: session.assignedHandle,
+        ts: envelope.ts
+      };
+      this.artifactById.set(dec.artifactId, dec);
+      return dec;
+    });
+
     // Ensure local state exists immediately even before broadcast echo.
-    if (!this.messageById.has(messageId)) {
+    const existingRecord = this.messageById.get(messageId);
+    if (!existingRecord) {
       const localRecord: LocalMessageRecord = {
+        seq: resp.type === "event_ack" ? resp.seq : undefined,
         messageId,
         type: "prompt",
         senderId: session.participantId,
@@ -494,10 +595,46 @@ export class RelayClient {
         origin: "local_self",
         inputSource: params.inputSource,
         text: trimmed,
-        artifacts: []
+        ...(validated.length > 0 ? { expectedArtifacts: validated.length } : {}),
+        artifacts: localArtifacts
       };
       this.pushMessage(localRecord);
       this.emitLocalEvent("message", localRecord);
+    } else {
+      if (validated.length > 0) existingRecord.expectedArtifacts = validated.length;
+      for (const dec of localArtifacts) {
+        if (!existingRecord.artifacts.some((a) => a.artifactId === dec.artifactId)) {
+          existingRecord.artifacts.push(dec);
+        }
+      }
+    }
+
+    // Transmit each prompt attachment as its own encrypted envelope (stays strictly under 2 MB WS limit).
+    for (const art of validated) {
+      const artPayload: ArtifactPayload = {
+        kind: "artifact",
+        artifactId: art.artifactId,
+        parentMessageId: messageId,
+        promptMessageId: messageId,
+        name: art.name,
+        mimeType: art.mimeType,
+        sizeBytes: art.sizeBytes,
+        contentBase64: art.contentBase64,
+        index: art.index,
+        total: art.total
+      };
+      const artEnv = this.buildEncryptedEnvelope({
+        messageId: art.artifactId,
+        type: "artifact",
+        targetId: routing.targetParticipantId,
+        targetHandle: routing.targetHandle,
+        parentMessageId: messageId,
+        payload: artPayload
+      });
+      const artAck = await this.sendRequest({ type: "publish_event", envelope: artEnv });
+      if (artAck.type === "error") {
+        throw new Error(`${artAck.code}: ${artAck.message}`);
+      }
     }
 
     if (params.waitForReply && !routedToSelf) {
@@ -510,7 +647,8 @@ export class RelayClient {
         targetOnline: true,
         replyStatus: waited.status,
         reply: waited.reply,
-        artifacts: waited.artifacts
+        artifacts: waited.artifacts,
+        ...(validated.length > 0 ? { attachmentCount: validated.length } : {})
       };
     }
 
@@ -519,27 +657,18 @@ export class RelayClient {
       targetHandle: routing.targetHandle,
       targetParticipantId: routing.targetParticipantId,
       routedToSelf,
-      targetOnline: true
+      targetOnline: true,
+      ...(validated.length > 0 ? { attachmentCount: validated.length } : {})
     };
   }
 
-  async publishReply(params: {
-    promptMessageId: string;
-    text: string;
-    artifacts?: ArtifactInput[];
-  }): Promise<{ messageId: string; deliveredAt: number; artifactCount: number }> {
-    if (!this.session) {
-      await this.ensureRestored();
-    }
-    const session = this.requireSession();
-    const artifacts = params.artifacts ?? [];
-
+  private validateArtifacts(artifacts: ArtifactInput[]) {
     if (artifacts.length > LIMITS.maxArtifactsPerReply) {
       throw new Error(`Too many artifacts (max ${LIMITS.maxArtifactsPerReply} per reply).`);
     }
 
     let totalBytes = 0;
-    const validated = artifacts.map((art, index) => {
+    return artifacts.map((art, index) => {
       const raw = Buffer.from(art.contentBase64, "base64");
       if (raw.byteLength > LIMITS.maxArtifactBytes) {
         throw new Error(
@@ -562,63 +691,128 @@ export class RelayClient {
         total: artifacts.length
       };
     });
+  }
 
-    const promptRecord = this.messageById.get(params.promptMessageId);
-    const targetId = promptRecord?.senderId ?? session.hostParticipantId;
-    const targetHandle = promptRecord?.senderHandle ?? session.assignedHandle;
-    const replyMessageId = makeMessageId("rpl");
-    const ts = Date.now();
+  async publishReply(params: {
+    promptMessageId: string;
+    text: string;
+    artifacts?: ArtifactInput[];
+  }): Promise<{
+    messageId: string;
+    deliveredAt: number;
+    artifactCount: number;
+    duplicateSkipped?: boolean;
+  }> {
+    if (!this.session) {
+      await this.ensureRestored();
+    }
+    const session = this.requireSession();
+    const validated = this.validateArtifacts(params.artifacts ?? []);
 
-    const replyPayload: ReplyPayload = {
-      kind: "reply",
-      promptMessageId: params.promptMessageId,
-      text: params.text,
-      expectedArtifacts: validated.length
-    };
-    const replyEnv = this.buildEncryptedEnvelope({
-      messageId: replyMessageId,
-      type: "reply",
-      targetId,
-      targetHandle,
-      parentMessageId: params.promptMessageId,
-      ts,
-      payload: replyPayload
-    });
-    const ack = await this.sendRequest({ type: "publish_event", envelope: replyEnv });
-    if (ack.type === "error") {
-      throw new Error(`${ack.code}: ${ack.message}`);
+    const existingReply = this.replyByPromptId.get(params.promptMessageId);
+    if (existingReply) {
+      return {
+        messageId: existingReply.messageId,
+        deliveredAt: existingReply.ts,
+        artifactCount: existingReply.artifacts.length,
+        duplicateSkipped: true
+      };
+    }
+    if (this.publishingPromptIds.has(params.promptMessageId)) {
+      return {
+        messageId: params.promptMessageId,
+        deliveredAt: Date.now(),
+        artifactCount: 0,
+        duplicateSkipped: true
+      };
     }
 
-    // Transmit each artifact as its own encrypted envelope (stays strictly under 2 MB WS limit).
-    for (const art of validated) {
-      const artPayload: ArtifactPayload = {
-        kind: "artifact",
-        artifactId: art.artifactId,
-        parentMessageId: replyMessageId,
+    this.publishingPromptIds.add(params.promptMessageId);
+    try {
+      const promptRecord = this.messageById.get(params.promptMessageId);
+      const targetId = promptRecord?.senderId ?? session.hostParticipantId;
+      const targetHandle = promptRecord?.senderHandle ?? session.assignedHandle;
+      const replyMessageId = makeMessageId("rpl");
+      const ts = Date.now();
+
+      const replyPayload: ReplyPayload = {
+        kind: "reply",
         promptMessageId: params.promptMessageId,
-        name: art.name,
-        mimeType: art.mimeType,
-        sizeBytes: art.sizeBytes,
-        contentBase64: art.contentBase64,
-        index: art.index,
-        total: art.total
+        text: params.text,
+        expectedArtifacts: validated.length
       };
-      const artEnv = this.buildEncryptedEnvelope({
-        messageId: art.artifactId,
-        type: "artifact",
+      const replyEnv = this.buildEncryptedEnvelope({
+        messageId: replyMessageId,
+        type: "reply",
         targetId,
         targetHandle,
-        parentMessageId: replyMessageId,
-        payload: artPayload
+        parentMessageId: params.promptMessageId,
+        ts,
+        payload: replyPayload
       });
-      const artAck = await this.sendRequest({ type: "publish_event", envelope: artEnv });
-      if (artAck.type === "error") {
-        throw new Error(`${artAck.code}: ${artAck.message}`);
+      const ack = await this.sendRequest({ type: "publish_event", envelope: replyEnv });
+      if (ack.type === "error") {
+        throw new Error(`${ack.code}: ${ack.message}`);
       }
-    }
 
-    this.store.setPendingPromptStatus(params.promptMessageId, "completed");
-    return { messageId: replyMessageId, deliveredAt: ts, artifactCount: validated.length };
+      if (!this.messageById.has(replyMessageId)) {
+        const localReply: LocalMessageRecord = {
+          seq: ack.type === "event_ack" ? ack.seq : undefined,
+          messageId: replyMessageId,
+          type: "reply",
+          senderId: session.participantId,
+          senderHandle: session.assignedHandle,
+          targetId,
+          targetHandle,
+          parentMessageId: params.promptMessageId,
+          promptMessageId: params.promptMessageId,
+          ts,
+          origin: "local_self",
+          text: params.text,
+          expectedArtifacts: validated.length,
+          artifacts: []
+        };
+        this.pushMessage(localReply);
+        if (!this.replyByPromptId.has(params.promptMessageId)) {
+          this.replyByPromptId.set(params.promptMessageId, localReply);
+        }
+        this.emitLocalEvent("message", localReply);
+      }
+      this.commitSyncCheckpoint(replyMessageId, { isOwnReply: true });
+
+      // Transmit each artifact as its own encrypted envelope (stays strictly under 2 MB WS limit).
+      for (const art of validated) {
+        const artPayload: ArtifactPayload = {
+          kind: "artifact",
+          artifactId: art.artifactId,
+          parentMessageId: replyMessageId,
+          promptMessageId: params.promptMessageId,
+          name: art.name,
+          mimeType: art.mimeType,
+          sizeBytes: art.sizeBytes,
+          contentBase64: art.contentBase64,
+          index: art.index,
+          total: art.total
+        };
+        const artEnv = this.buildEncryptedEnvelope({
+          messageId: art.artifactId,
+          type: "artifact",
+          targetId,
+          targetHandle,
+          parentMessageId: replyMessageId,
+          payload: artPayload
+        });
+        const artAck = await this.sendRequest({ type: "publish_event", envelope: artEnv });
+        if (artAck.type === "error") {
+          throw new Error(`${artAck.code}: ${artAck.message}`);
+        }
+      }
+
+      this.store.setPendingPromptStatus(params.promptMessageId, "completed");
+      return { messageId: replyMessageId, deliveredAt: ts, artifactCount: validated.length };
+    } finally {
+      this.publishingPromptIds.delete(params.promptMessageId);
+    }
   }
 
   async publishStatus(params: {
@@ -663,11 +857,433 @@ export class RelayClient {
     this.emitLocalEvent("prompt_updated", { messageId, status: "declined" });
   }
 
-  markPromptDispatched(messageId: string): void {
+  private isPanelLive(panelId: string): boolean {
+    const info = this.panels.get(panelId);
+    if (!info) return false;
+    return info.inFlightPolls > 0 || Date.now() - info.lastSeen < 4000;
+  }
+
+  notePollStart(panelId?: string): void {
+    if (!panelId) return;
+    const info = this.panels.get(panelId);
+    if (info) {
+      info.inFlightPolls++;
+      info.lastSeen = Date.now();
+    }
+  }
+
+  notePollEnd(panelId?: string): void {
+    if (!panelId) return;
+    const info = this.panels.get(panelId);
+    if (info) {
+      info.inFlightPolls = Math.max(0, info.inFlightPolls - 1);
+      info.lastSeen = Date.now();
+    }
+  }
+
+  registerPanel(params: {
+    panelId: string;
+    mode: "attached_chat" | "sidecar";
+    forceBind?: boolean;
+  }): {
+    ownerKind: "attached_chat" | "sidecar" | null;
+    ownerPanelId: string | null;
+    ownerConversationId: string | null;
+    isOwner: boolean;
+  } {
+    const existing = this.panels.get(params.panelId);
+    this.panels.set(params.panelId, {
+      mode: params.mode,
+      lastSeen: Date.now(),
+      inFlightPolls: existing?.inFlightPolls ?? 0
+    });
+
+    if (!this.session) {
+      return {
+        ownerKind: null,
+        ownerPanelId: null,
+        ownerConversationId: null,
+        isOwner: false
+      };
+    }
+
+    const linkedConv =
+      this.clientType === "antigravity"
+        ? getLinkedConversationId(this.store.dataDir, this.session.roomCode)
+        : null;
+
+    if (params.forceBind && params.mode === "attached_chat") {
+      if (this.session.roomCode && this.clientType === "antigravity") {
+        clearRoomConversation(this.store.dataDir, this.session.roomCode);
+      }
+      this.session.ownerKind = "attached_chat";
+      this.session.ownerPanelId = params.panelId;
+      delete this.session.ownerConversationId;
+      this.persistSession();
+    } else if (!this.session.ownerKind) {
+      if (linkedConv) {
+        this.session.ownerKind = "sidecar";
+        this.session.ownerConversationId = linkedConv;
+        delete this.session.ownerPanelId;
+        this.persistSession();
+      } else if (params.mode === "attached_chat") {
+        this.session.ownerKind = "attached_chat";
+        this.session.ownerPanelId = params.panelId;
+        delete this.session.ownerConversationId;
+        this.persistSession();
+      }
+    } else if (
+      this.session.ownerKind === "attached_chat" &&
+      params.mode === "attached_chat" &&
+      this.session.ownerPanelId !== params.panelId &&
+      (!this.session.ownerPanelId || !this.isPanelLive(this.session.ownerPanelId))
+    ) {
+      this.session.ownerPanelId = params.panelId;
+      this.persistSession();
+    }
+
+    const ownerKind = this.session.ownerKind ?? null;
+    const ownerPanelId = this.session.ownerPanelId ?? null;
+    const ownerConversationId = this.session.ownerConversationId ?? null;
+    const isOwner =
+      ownerKind === "sidecar"
+        ? this.clientType === "antigravity" && isDispatcherAvailable(this.store.dataDir)
+        : ownerKind === "attached_chat"
+          ? ownerPanelId === params.panelId
+          : false;
+
+    return { ownerKind, ownerPanelId, ownerConversationId, isOwner };
+  }
+
+  canCreateSidecarConversation(): boolean {
+    if (
+      this.session?.ownerKind === "attached_chat" &&
+      this.session.ownerPanelId &&
+      this.isPanelLive(this.session.ownerPanelId)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  bindSidecarOwner(conversationId: string): { bound: boolean; reason?: string } {
+    if (!this.session) {
+      return { bound: false, reason: "no_room" };
+    }
+    if (
+      this.session.ownerKind === "attached_chat" &&
+      this.session.ownerPanelId &&
+      this.isPanelLive(this.session.ownerPanelId)
+    ) {
+      return { bound: false, reason: "owned_by_chat" };
+    }
+    this.session.ownerKind = "sidecar";
+    this.session.ownerConversationId = conversationId;
+    delete this.session.ownerPanelId;
+    this.persistSession();
+    return { bound: true };
+  }
+
+  claimPromptDispatch(
+    messageId: string,
+    panelId?: string
+  ): { claimed: boolean; reason?: string } {
+    const session = this.session;
+    if (!session) {
+      return { claimed: false, reason: "no_room" };
+    }
     const msg = this.messageById.get(messageId);
-    if (msg) msg.dispatched = true;
+    if (!msg || msg.type !== "prompt" || msg.targetId !== session.participantId) {
+      return { claimed: false, reason: "not_targeting_self" };
+    }
+    if (this.replyByPromptId.has(messageId)) {
+      return { claimed: false, reason: "already_replied" };
+    }
+    if (this.claimedPromptIds.has(messageId)) {
+      return { claimed: false, reason: "already_claimed" };
+    }
+    const pending = this.store.getPendingPrompt(messageId);
+    if (
+      pending &&
+      (pending.status === "dispatched" ||
+        pending.status === "in_progress" ||
+        pending.status === "completed" ||
+        pending.status === "declined" ||
+        pending.status === "disabled")
+    ) {
+      return { claimed: false, reason: "already_dispatched" };
+    }
+    if (
+      panelId &&
+      session.ownerKind === "attached_chat" &&
+      session.ownerPanelId &&
+      session.ownerPanelId !== panelId &&
+      this.isPanelLive(session.ownerPanelId)
+    ) {
+      return { claimed: false, reason: "not_room_owner" };
+    }
+
+    this.claimedPromptIds.add(messageId);
+    msg.dispatched = true;
     this.store.setPendingPromptStatus(messageId, "dispatched");
     this.emitLocalEvent("prompt_updated", { messageId, dispatched: true });
+    return { claimed: true };
+  }
+
+  releasePromptDispatchClaim(messageId: string): void {
+    this.claimedPromptIds.delete(messageId);
+    if (this.replyByPromptId.has(messageId)) return;
+    const msg = this.messageById.get(messageId);
+    if (msg) {
+      msg.dispatched = false;
+    }
+    const pending = this.store.getPendingPrompt(messageId);
+    if (pending && pending.status === "dispatched") {
+      this.store.setPendingPromptStatus(messageId, "pending");
+    }
+    this.emitLocalEvent("prompt_updated", { messageId, dispatched: false });
+  }
+
+  markPromptDispatched(messageId: string): void {
+    this.claimPromptDispatch(messageId);
+  }
+
+  getContextDelta(opts?: {
+    upToMessageId?: string;
+    excludeMessageId?: string;
+    maxMessages?: number;
+  }): {
+    entries: ContextDeltaEntry[];
+    omittedCount: number;
+    checkpointMessageId: string | null;
+  } {
+    const session = this.session;
+    if (!session) {
+      return { entries: [], omittedCount: 0, checkpointMessageId: null };
+    }
+
+    const endIdx = opts?.upToMessageId
+      ? this.messages.findIndex((m) => m.messageId === opts.upToMessageId)
+      : this.messages.length;
+    const boundedEnd = endIdx >= 0 ? endIdx : this.messages.length;
+
+    let startIdx = 0;
+    if (session.lastSyncedMessageId) {
+      const lastIdx = this.messages.findIndex(
+        (m) => m.messageId === session.lastSyncedMessageId
+      );
+      if (lastIdx >= 0) {
+        startIdx = lastIdx + 1;
+      } else if (typeof session.lastSyncedTs === "number") {
+        const afterTs = this.messages.findIndex((m) => m.ts > session.lastSyncedTs!);
+        startIdx = afterTs >= 0 ? afterTs : this.messages.length;
+      }
+    } else if (typeof session.lastSyncedTs === "number") {
+      const afterTs = this.messages.findIndex((m) => m.ts > session.lastSyncedTs!);
+      startIdx = afterTs >= 0 ? afterTs : this.messages.length;
+    }
+
+    const selfSet = new Set(session.selfSyncedMessageIds);
+    const slice = this.messages.slice(startIdx, Math.max(startIdx, boundedEnd));
+    const filtered = slice.filter(
+      (m) =>
+        (m.type === "prompt" || m.type === "reply") &&
+        Boolean(m.text?.trim()) &&
+        m.messageId !== opts?.excludeMessageId &&
+        !selfSet.has(m.messageId)
+    );
+
+    const maxMessages = opts?.maxMessages ?? 30;
+    const omittedCount = Math.max(0, filtered.length - maxMessages);
+    const recent = omittedCount > 0 ? filtered.slice(filtered.length - maxMessages) : filtered;
+    const entries: ContextDeltaEntry[] = recent.map((m) => ({
+      messageId: m.messageId,
+      type: m.type as "prompt" | "reply",
+      senderHandle: m.senderHandle,
+      targetHandle: m.targetHandle,
+      text: m.text ?? "",
+      ts: m.ts,
+      ...(m.artifacts.length > 0
+        ? { artifactNames: m.artifacts.map((a) => `${a.name} (artifactId=${a.artifactId})`) }
+        : {})
+    }));
+
+    const checkpointMessageId =
+      opts?.upToMessageId ??
+      (filtered.length > 0 ? filtered[filtered.length - 1].messageId : null);
+
+    return { entries, omittedCount, checkpointMessageId };
+  }
+
+  commitSyncCheckpoint(messageId: string, opts?: { isOwnReply?: boolean }): void {
+    const session = this.session;
+    if (!session || !messageId) return;
+
+    if (opts?.isOwnReply) {
+      if (!session.selfSyncedMessageIds.includes(messageId)) {
+        session.selfSyncedMessageIds.push(messageId);
+        if (session.selfSyncedMessageIds.length > 50) {
+          session.selfSyncedMessageIds.splice(0, session.selfSyncedMessageIds.length - 50);
+        }
+      }
+    }
+
+    const targetIdx = this.messages.findIndex((m) => m.messageId === messageId);
+    const currentIdx = session.lastSyncedMessageId
+      ? this.messages.findIndex((m) => m.messageId === session.lastSyncedMessageId)
+      : -1;
+
+    if (opts?.isOwnReply) {
+      if (targetIdx > currentIdx) {
+        const selfSet = new Set(session.selfSyncedMessageIds);
+        let hasUnsyncedBetween = false;
+        for (let i = currentIdx + 1; i < targetIdx; i++) {
+          const mid = this.messages[i];
+          if (
+            (mid.type === "prompt" || mid.type === "reply") &&
+            Boolean(mid.text?.trim()) &&
+            !selfSet.has(mid.messageId)
+          ) {
+            hasUnsyncedBetween = true;
+            break;
+          }
+        }
+        if (!hasUnsyncedBetween) {
+          session.lastSyncedMessageId = messageId;
+          session.lastSyncedTs = this.messages[targetIdx].ts;
+        }
+      }
+    } else if (targetIdx > currentIdx || currentIdx === -1) {
+      const targetTs = targetIdx >= 0 ? this.messages[targetIdx].ts : Date.now();
+      const shouldAdvance =
+        targetIdx > currentIdx ||
+        !session.lastSyncedMessageId ||
+        targetTs >= (session.lastSyncedTs ?? 0);
+      if (shouldAdvance) {
+        session.lastSyncedMessageId = messageId;
+        session.lastSyncedTs = targetTs;
+      }
+    }
+
+    this.persistSession();
+  }
+
+  getAttachment(artifactId: string): {
+    artifact: DecryptedArtifact;
+    isImage: boolean;
+    isText: boolean;
+    decodedText?: string;
+  } {
+    const artifact = this.artifactById.get(artifactId);
+    if (!artifact) {
+      throw new Error(`Attachment "${artifactId}" was not found.`);
+    }
+    const raw = Buffer.from(artifact.contentBase64, "base64");
+    const mime = artifact.mimeType.toLowerCase().split(";")[0].trim();
+    const isImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(mime);
+    const isText = !isImage && isLikelyTextAttachment(artifact.name, artifact.mimeType, raw);
+    const decodedText = isText ? raw.toString("utf8").slice(0, 100_000) : undefined;
+    return {
+      artifact,
+      isImage,
+      isText,
+      ...(decodedText !== undefined ? { decodedText } : {})
+    };
+  }
+
+  private summarizePromptAttachments(artifacts: DecryptedArtifact[]): {
+    attachments: PromptAttachmentSummary[];
+    imageBlocks: InlineImageBlock[];
+  } {
+    const attachments: PromptAttachmentSummary[] = [];
+    const imageBlocks: InlineImageBlock[] = [];
+    for (const art of artifacts) {
+      const raw = Buffer.from(art.contentBase64, "base64");
+      const mime = art.mimeType.toLowerCase().split(";")[0].trim();
+      const isImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(mime);
+      if (isImage) {
+        attachments.push({
+          artifactId: art.artifactId,
+          name: art.name,
+          mimeType: art.mimeType,
+          sizeBytes: art.sizeBytes,
+          isImage: true
+        });
+        imageBlocks.push({
+          type: "image",
+          data: art.contentBase64,
+          mimeType: mime,
+          name: art.name,
+          artifactId: art.artifactId
+        });
+      } else if (isLikelyTextAttachment(art.name, art.mimeType, raw)) {
+        attachments.push({
+          artifactId: art.artifactId,
+          name: art.name,
+          mimeType: art.mimeType,
+          sizeBytes: art.sizeBytes,
+          inlineText: raw.toString("utf8").slice(0, 32_000)
+        });
+      } else {
+        attachments.push({
+          artifactId: art.artifactId,
+          name: art.name,
+          mimeType: art.mimeType,
+          sizeBytes: art.sizeBytes
+        });
+      }
+    }
+    return { attachments, imageBlocks };
+  }
+
+  buildDispatchEnvelope(params: {
+    messageId: string;
+    isRemote: boolean;
+    inlineImagesSupported?: boolean;
+  }): {
+    envelopeText: string;
+    deltaCount: number;
+    checkpointMessageId: string;
+    imageBlocks: InlineImageBlock[];
+  } {
+    const session = this.requireSession();
+    const msg = this.getMessageById(params.messageId);
+    if (!msg || msg.type !== "prompt" || msg.targetId !== session.participantId) {
+      throw new Error(`Prompt "${params.messageId}" is not targeting this participant.`);
+    }
+    const expectedOrigin = params.isRemote ? "remote" : "local_self";
+    if (msg.origin !== expectedOrigin) {
+      throw new Error(`Prompt origin mismatch for "${params.messageId}".`);
+    }
+    const delta = this.getContextDelta({
+      upToMessageId: msg.messageId,
+      excludeMessageId: msg.messageId
+    });
+    const { attachments, imageBlocks } = this.summarizePromptAttachments(msg.artifacts);
+    const envelopeText = params.isRemote
+      ? formatRemotePromptEnvelope({
+          messageId: msg.messageId,
+          senderHandle: msg.senderHandle,
+          text: msg.text ?? "",
+          historyDelta: delta.entries,
+          omittedCount: delta.omittedCount,
+          attachments,
+          imagesIncludedInline: Boolean(params.inlineImagesSupported)
+        })
+      : formatLocalPromptEnvelope({
+          messageId: msg.messageId,
+          text: msg.text ?? "",
+          historyDelta: delta.entries,
+          omittedCount: delta.omittedCount,
+          attachments,
+          imagesIncludedInline: Boolean(params.inlineImagesSupported)
+        });
+    return {
+      envelopeText,
+      deltaCount: delta.entries.length,
+      checkpointMessageId: msg.messageId,
+      imageBlocks
+    };
   }
 
   beginRemoteTurn(messageId: string): {
@@ -675,6 +1291,9 @@ export class RelayClient {
     securityMode: SecurityMode;
     senderHandle: string;
     promptText: string;
+    historyDeltaText: string;
+    attachments: PromptAttachmentSummary[];
+    imageBlocks: InlineImageBlock[];
   } {
     const pending = this.store.getPendingPrompt(messageId);
     const msg = this.messageById.get(messageId);
@@ -683,6 +1302,13 @@ export class RelayClient {
     if (!promptText) {
       throw new Error(`No remote prompt found for messageId "${messageId}".`);
     }
+    const delta = this.getContextDelta({
+      upToMessageId: messageId,
+      excludeMessageId: messageId
+    });
+    const historyDeltaText = formatRoomHistoryDelta(delta.entries, delta.omittedCount);
+    const { attachments, imageBlocks } = this.summarizePromptAttachments(msg?.artifacts ?? []);
+    this.commitSyncCheckpoint(messageId);
     this.store.setPendingPromptStatus(messageId, "in_progress");
     if (this.session && this.connected) {
       void this.publishStatus({ promptMessageId: messageId, status: "executing" }).catch(() => {});
@@ -691,7 +1317,10 @@ export class RelayClient {
       armed: true,
       securityMode: this.store.getSettings().securityMode,
       senderHandle,
-      promptText
+      promptText,
+      historyDeltaText,
+      attachments,
+      imageBlocks
     };
   }
 
@@ -804,6 +1433,8 @@ export class RelayClient {
     this.store.clearSession();
     this.session = null;
     this.participants = [];
+    this.claimedPromptIds.clear();
+    this.publishingPromptIds.clear();
     this.store.clearRoomState();
     this.emitLocalEvent("room_closed", { closed: willClose });
     return { left: true, closed: willClose };
@@ -877,7 +1508,19 @@ export class RelayClient {
       displayName: this.session.displayName,
       role: this.session.role,
       hostParticipantId: this.session.hostParticipantId,
-      savedAt: Date.now()
+      savedAt: Date.now(),
+      ...(this.session.lastSyncedMessageId
+        ? { lastSyncedMessageId: this.session.lastSyncedMessageId }
+        : {}),
+      ...(typeof this.session.lastSyncedTs === "number"
+        ? { lastSyncedTs: this.session.lastSyncedTs }
+        : {}),
+      selfSyncedMessageIds: this.session.selfSyncedMessageIds.slice(-50),
+      ...(this.session.ownerKind ? { ownerKind: this.session.ownerKind } : {}),
+      ...(this.session.ownerPanelId ? { ownerPanelId: this.session.ownerPanelId } : {}),
+      ...(this.session.ownerConversationId
+        ? { ownerConversationId: this.session.ownerConversationId }
+        : {})
     });
   }
 
@@ -937,7 +1580,13 @@ export class RelayClient {
         assignedHandle: resp.assignedHandle,
         displayName: saved.displayName,
         role: resp.role,
-        hostParticipantId: resp.hostParticipantId
+        hostParticipantId: resp.hostParticipantId,
+        ...(saved.lastSyncedMessageId ? { lastSyncedMessageId: saved.lastSyncedMessageId } : {}),
+        ...(typeof saved.lastSyncedTs === "number" ? { lastSyncedTs: saved.lastSyncedTs } : {}),
+        selfSyncedMessageIds: saved.selfSyncedMessageIds ? [...saved.selfSyncedMessageIds] : [],
+        ...(saved.ownerKind ? { ownerKind: saved.ownerKind } : {}),
+        ...(saved.ownerPanelId ? { ownerPanelId: saved.ownerPanelId } : {}),
+        ...(saved.ownerConversationId ? { ownerConversationId: saved.ownerConversationId } : {})
       };
       this.participants = resp.participants;
       this.connected = true;
@@ -979,6 +1628,8 @@ export class RelayClient {
     this.replyByPromptId.clear();
     this.participants = [];
     this.eventLog = [];
+    this.claimedPromptIds.clear();
+    this.publishingPromptIds.clear();
   }
 
   private openSocket(url: string): Promise<void> {
@@ -1374,6 +2025,9 @@ export class RelayClient {
         origin,
         inputSource: payload.inputSource,
         text: payload.text,
+        ...(typeof payload.expectedArtifacts === "number"
+          ? { expectedArtifacts: payload.expectedArtifacts }
+          : {}),
         artifacts: []
       };
       this.pushMessage(record);

@@ -120,11 +120,12 @@ describe("Antigravity engine-level security hooks", () => {
       ).decision
     ).toBe("allow");
 
-    // Armed remote conversation ALLOWS strictly the 3 safe tools (both call_mcp_tool and direct names).
+    // Armed remote conversation ALLOWS strictly the 4 safe tools (both call_mcp_tool and direct names).
     for (const toolName of [
       "handshake_begin_remote_turn",
       "handshake_publish_reply",
-      "handshake_room_status"
+      "handshake_room_status",
+      "handshake_get_attachment"
     ]) {
       expect(
         runHook(

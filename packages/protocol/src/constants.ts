@@ -45,7 +45,8 @@ export const DEFAULT_RELAY_URL = "ws://127.0.0.1:8787/ws";
 export const ALLOWED_SAFE_CHAT_MCP_TOOLS = [
   "handshake_begin_remote_turn",
   "handshake_publish_reply",
-  "handshake_room_status"
+  "handshake_room_status",
+  "handshake_get_attachment"
 ] as const;
 
 export const ROOM_CODE_REGEX = /^HSK-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{2}$/;

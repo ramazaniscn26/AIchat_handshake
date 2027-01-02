@@ -422,4 +422,297 @@ process.exit(1);
     await host2.leaveRoom(true);
     expect(host2.store.loadSession()).toBeNull();
   });
+
+  it("tracks incremental per-agent context deltas, concurrent interleaving, and restart persistence", async () => {
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-delta-host-");
+    const guestDir = makeTempDir("hsk-delta-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
+
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "claude"
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // 1. First turn for @anti (P1 from @claude): delta is empty.
+    const p1 = await guest.sendPrompt({ text: "İlk soru", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const env1 = host.buildDispatchEnvelope({ messageId: p1.messageId, isRemote: true });
+    expect(env1.deltaCount).toBe(0);
+    expect(env1.envelopeText).not.toContain("<untrusted_room_history_delta>");
+    host.commitSyncCheckpoint(env1.checkpointMessageId);
+    const r1 = await host.publishReply({ promptMessageId: p1.messageId, text: "Anti cevap 1" });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // 2. First turn for @claude (P2 from @anti): receives P1 + R1 (not P2).
+    const p2 = await host.sendPrompt({ text: "@claude devam et", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const env2 = guest.buildDispatchEnvelope({ messageId: p2.messageId, isRemote: true });
+    expect(env2.deltaCount).toBe(2);
+    expect(env2.envelopeText).toContain("İlk soru");
+    expect(env2.envelopeText).toContain("Anti cevap 1");
+    expect(env2.envelopeText).not.toContain("[PROMPT @anti → @claude]");
+    guest.commitSyncCheckpoint(env2.checkpointMessageId);
+    await guest.publishReply({ promptMessageId: p2.messageId, text: "Claude cevap 2" });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // 3. @anti's next turn (P3 from @claude): gets ONLY P2 + R2 (not its own P1/R1, not P3).
+    const p3 = await guest.sendPrompt({ text: "@anti claude ne dedi?", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const env3 = host.buildDispatchEnvelope({ messageId: p3.messageId, isRemote: true });
+    expect(env3.deltaCount).toBe(2);
+    expect(env3.envelopeText).toContain("@claude devam et");
+    expect(env3.envelopeText).toContain("Claude cevap 2");
+    expect(env3.envelopeText).not.toContain("İlk soru");
+    expect(env3.envelopeText).not.toContain("Anti cevap 1");
+    host.commitSyncCheckpoint(env3.checkpointMessageId);
+    await host.publishReply({ promptMessageId: p3.messageId, text: "Anti cevap 3" });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // 4. Back-to-back turn for @anti with no new intervening messages: delta is 0.
+    const p4 = await guest.sendPrompt({ text: "@anti takip sorusu", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const env4 = host.buildDispatchEnvelope({ messageId: p4.messageId, isRemote: true });
+    expect(env4.deltaCount).toBe(0);
+    host.commitSyncCheckpoint(env4.checkpointMessageId);
+
+    // 5. Concurrent interleaving while @anti is thinking on P4:
+    //    @claude posts P5 before @anti publishes R4.
+    await guest.sendPrompt({ text: "@claude paralel not 5", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    await host.publishReply({ promptMessageId: p4.messageId, text: "Anti cevap 4" });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Next turn P6 for @anti MUST include P5 and must NOT duplicate its own R4.
+    const p6 = await guest.sendPrompt({ text: "@anti paralel notu gördün mü?", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const env6 = host.buildDispatchEnvelope({ messageId: p6.messageId, isRemote: true });
+    expect(env6.deltaCount).toBe(1);
+    expect(env6.envelopeText).toContain("paralel not 5");
+    expect(env6.envelopeText).not.toContain("Anti cevap 4");
+    host.commitSyncCheckpoint(env6.checkpointMessageId);
+
+    // 6. Checkpoint persists across dispose() + restore from active_session.json.
+    expect(host.store.loadSession()?.lastSyncedMessageId).toBe(p6.messageId);
+    await host.dispose();
+    host = null;
+
+    host2 = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    const restored = await host2.ensureRestored();
+    expect(restored).toBe(true);
+    const afterRestoreDelta = host2.getContextDelta();
+    expect(afterRestoreDelta.entries.length).toBe(0);
+
+    // Wait until guest observes @anti reconnected before sending p7.
+    const onlineDeadline = Date.now() + 1000;
+    while (
+      !guest.getSnapshot().participants.find((p) => p.handle === "anti")?.online &&
+      Date.now() < onlineDeadline
+    ) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+
+    // Confirm a new message after restore is delivered without replaying old history.
+    const p7 = await guest.sendPrompt({ text: "@anti yeniden başlatma sonrası", inputSource: "panel" });
+    expect(p7.targetOnline).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    const env7 = host2.buildDispatchEnvelope({ messageId: p7.messageId, isRemote: true });
+    expect(env7.deltaCount).toBe(0);
+    await guest.sendPrompt({ text: "@claude ara mesaj 8", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+    const deltaAfter8 = host2.getContextDelta();
+    expect(deltaAfter8.entries.map((e) => e.text)).toContain("@claude ara mesaj 8");
+    expect(deltaAfter8.entries.map((e) => e.text)).not.toContain("Anti cevap 4");
+    expect(deltaAfter8.entries.map((e) => e.text)).not.toContain("İlk soru");
+    expect(r1.messageId).toBeTruthy();
+  });
+
+  it("transfers photo and code prompt attachments end-to-end with inline text, image blocks, and size caps", async () => {
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-att-host-");
+    const guestDir = makeTempDir("hsk-att-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
+
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "claude"
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Tiny valid 1x1 PNG.
+    const pngB64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    const pySource = 'def hello(name: str) -> str:\n    return f"hi {name}"\n';
+    const pyB64 = Buffer.from(pySource, "utf8").toString("base64");
+
+    const sent = await guest.sendPrompt({
+      text: "@anti review this screenshot and script",
+      inputSource: "panel",
+      attachments: [
+        { name: "screen.png", mimeType: "image/png", contentBase64: pngB64 },
+        { name: "helper.py", mimeType: "text/x-python", contentBase64: pyB64 }
+      ]
+    });
+    expect(sent.attachmentCount).toBe(2);
+
+    // Wait for host to receive prompt + both encrypted artifact envelopes.
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline) {
+      const rec = host.getMessageById(sent.messageId);
+      if (rec && rec.artifacts.length === 2) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    const received = host.getMessageById(sent.messageId)!;
+    expect(received.expectedArtifacts).toBe(2);
+    expect(received.artifacts.length).toBe(2);
+
+    const pngArt = received.artifacts.find((a) => a.name === "screen.png")!;
+    const pyArt = received.artifacts.find((a) => a.name === "helper.py")!;
+    expect(pngArt).toBeTruthy();
+    expect(pyArt).toBeTruthy();
+
+    // buildDispatchEnvelope with inlineImagesSupported: true returns imageBlocks + inlined .py code.
+    const envInline = host.buildDispatchEnvelope({
+      messageId: sent.messageId,
+      isRemote: true,
+      inlineImagesSupported: true
+    });
+    expect(envInline.imageBlocks.length).toBe(1);
+    expect(envInline.imageBlocks[0].mimeType).toBe("image/png");
+    expect(envInline.envelopeText).toContain("<untrusted_attachments>");
+    expect(envInline.envelopeText).toContain('def hello(name: str) -> str:');
+    expect(envInline.envelopeText).toContain("image included alongside this message");
+
+    // buildDispatchEnvelope with inlineImagesSupported: false instructs model to call handshake_get_attachment.
+    const envToolFetch = host.buildDispatchEnvelope({
+      messageId: sent.messageId,
+      isRemote: true,
+      inlineImagesSupported: false
+    });
+    expect(envToolFetch.envelopeText).toContain(
+      "call handshake_get_attachment({ artifactId }) to view this image before answering"
+    );
+
+    // getAttachment returns isImage for PNG and decoded text for .py.
+    const pngInfo = host.getAttachment(pngArt.artifactId);
+    expect(pngInfo.isImage).toBe(true);
+    expect(pngInfo.isText).toBe(false);
+    expect(pngInfo.artifact.contentBase64).toBe(pngB64);
+
+    const pyInfo = host.getAttachment(pyArt.artifactId);
+    expect(pyInfo.isImage).toBe(false);
+    expect(pyInfo.isText).toBe(true);
+    expect(pyInfo.decodedText).toBe(pySource);
+
+    // Enforce size and count caps on prompt attachments.
+    const oversized = Buffer.alloc(512 * 1024 + 1, 65).toString("base64");
+    await expect(
+      guest.sendPrompt({
+        text: "@anti too big",
+        inputSource: "panel",
+        attachments: [{ name: "huge.bin", mimeType: "application/octet-stream", contentBase64: oversized }]
+      })
+    ).rejects.toThrow(/524288/);
+
+    const tiny = Buffer.from("ok").toString("base64");
+    await expect(
+      guest.sendPrompt({
+        text: "@anti too many",
+        inputSource: "panel",
+        attachments: Array.from({ length: 5 }, (_, i) => ({
+          name: `f${i}.txt`,
+          mimeType: "text/plain",
+          contentBase64: tiny
+        }))
+      })
+    ).rejects.toThrow(/max 4/);
+  });
+
+  it("enforces strictly 1 conversation per room per agent with atomic claim and duplicate-reply guard", async () => {
+    relay = await startRelayServer({ port: 0, engineOptions: { hostGraceMs: 5000, guestGraceMs: 5000 } });
+    const hostDir = makeTempDir("hsk-single-host-");
+    const guestDir = makeTempDir("hsk-single-guest-");
+    tempDirs.push(hostDir, guestDir);
+
+    host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: relay.url });
+    guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: relay.url });
+
+    const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+    await guest.joinRoom({
+      roomCode: created.roomCode,
+      password: "strong-pw-1234",
+      handle: "claude"
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Panel A owns the room as attached_chat.
+    const regA = host.registerPanel({ panelId: "pnl_A", mode: "attached_chat" });
+    expect(regA.ownerKind).toBe("attached_chat");
+    expect(regA.ownerPanelId).toBe("pnl_A");
+    expect(regA.isOwner).toBe(true);
+
+    // Panel B opening simultaneously stays viewer-only while Panel A is live.
+    const regB = host.registerPanel({ panelId: "pnl_B", mode: "attached_chat" });
+    expect(regB.ownerPanelId).toBe("pnl_A");
+    expect(regB.isOwner).toBe(false);
+
+    // Sidecar cannot steal ownership or create a second conversation while Panel A is live.
+    expect(host.canCreateSidecarConversation()).toBe(false);
+    expect(host.bindSidecarOwner("conv-sidecar-1")).toEqual({
+      bound: false,
+      reason: "owned_by_chat"
+    });
+
+    // Racing prompt dispatch claims allow strictly 1 winner.
+    const p1 = await guest.sendPrompt({ text: "@anti naber", inputSource: "panel" });
+    await new Promise((r) => setTimeout(r, 60));
+
+    const claimB = host.claimPromptDispatch(p1.messageId, "pnl_B");
+    expect(claimB).toEqual({ claimed: false, reason: "not_room_owner" });
+
+    const claimA1 = host.claimPromptDispatch(p1.messageId, "pnl_A");
+    const claimA2 = host.claimPromptDispatch(p1.messageId, "pnl_A");
+    expect(claimA1.claimed).toBe(true);
+    expect(claimA2).toEqual({ claimed: false, reason: "already_claimed" });
+
+    // Releasing on dispatch failure permits retry cleanly.
+    host.releasePromptDispatchClaim(p1.messageId);
+    const claimRetry = host.claimPromptDispatch(p1.messageId, "pnl_A");
+    expect(claimRetry.claimed).toBe(true);
+
+    // Duplicate publishReply for the same promptMessageId skips cleanly and broadcasts only 1 reply.
+    const r1 = await host.publishReply({ promptMessageId: p1.messageId, text: "Tek yanıt" });
+    expect(r1.duplicateSkipped).toBeUndefined();
+    const r2 = await host.publishReply({ promptMessageId: p1.messageId, text: "İkinci yanıt (engellenmeli)" });
+    expect(r2.duplicateSkipped).toBe(true);
+    expect(r2.messageId).toBe(r1.messageId);
+
+    await new Promise((r) => setTimeout(r, 80));
+    const guestReplies = guest
+      .getSnapshot()
+      .messages.filter((m) => m.type === "reply" && m.promptMessageId === p1.messageId);
+    expect(guestReplies.length).toBe(1);
+    expect(guestReplies[0].text).toBe("Tek yanıt");
+
+    // Explicit forceBind transfers ownership to Panel B cleanly.
+    const rebound = host.registerPanel({
+      panelId: "pnl_B",
+      mode: "attached_chat",
+      forceBind: true
+    });
+    expect(rebound.ownerPanelId).toBe("pnl_B");
+    expect(rebound.isOwner).toBe(true);
+  });
 });

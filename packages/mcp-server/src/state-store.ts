@@ -38,6 +38,12 @@ export interface PersistedSessionRecord {
   role: "host" | "guest";
   hostParticipantId: string;
   savedAt: number;
+  lastSyncedMessageId?: string;
+  lastSyncedTs?: number;
+  selfSyncedMessageIds?: string[];
+  ownerKind?: "attached_chat" | "sidecar";
+  ownerPanelId?: string;
+  ownerConversationId?: string;
 }
 
 function atomicWriteJson(filePath: string, data: unknown): void {
@@ -210,7 +216,29 @@ export class StateStore {
       displayName: typeof loaded.displayName === "string" ? loaded.displayName : loaded.assignedHandle,
       role: loaded.role,
       hostParticipantId: loaded.hostParticipantId,
-      savedAt: typeof loaded.savedAt === "number" ? loaded.savedAt : Date.now()
+      savedAt: typeof loaded.savedAt === "number" ? loaded.savedAt : Date.now(),
+      ...(typeof loaded.lastSyncedMessageId === "string"
+        ? { lastSyncedMessageId: loaded.lastSyncedMessageId }
+        : {}),
+      ...(typeof loaded.lastSyncedTs === "number"
+        ? { lastSyncedTs: loaded.lastSyncedTs }
+        : {}),
+      ...(Array.isArray(loaded.selfSyncedMessageIds)
+        ? {
+            selfSyncedMessageIds: loaded.selfSyncedMessageIds
+              .filter((id): id is string => typeof id === "string")
+              .slice(-50)
+          }
+        : {}),
+      ...(loaded.ownerKind === "attached_chat" || loaded.ownerKind === "sidecar"
+        ? { ownerKind: loaded.ownerKind }
+        : {}),
+      ...(typeof loaded.ownerPanelId === "string"
+        ? { ownerPanelId: loaded.ownerPanelId }
+        : {}),
+      ...(typeof loaded.ownerConversationId === "string"
+        ? { ownerConversationId: loaded.ownerConversationId }
+        : {})
     };
   }
 

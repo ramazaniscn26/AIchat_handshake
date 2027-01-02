@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables
 } from "@modelcontextprotocol/ext-apps";
 import {
+  SAFE_INLINE_IMAGE_MIME_TYPES,
   formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
   parseTargetHandle,
@@ -79,6 +80,15 @@ interface UiStrings {
   targetOffline: (handle: string) => string;
   artifactConfirm: (name: string) => string;
   autoChatFailed: string;
+  attachTitle: string;
+  removeAttachment: string;
+  attachLimitCount: string;
+  attachLimitSize: (name: string) => string;
+  attachCompressing: string;
+  dropFilesHint: string;
+  attachedFallback: string;
+  viewerOnlyBanner: string;
+  bindToThisChat: string;
 }
 
 const STRINGS: Record<Lang, UiStrings> = {
@@ -145,7 +155,17 @@ const STRINGS: Record<Lang, UiStrings> = {
     targetOffline: (handle) => `@${handle} is currently offline.`,
     artifactConfirm: (name) =>
       `Security warning: "${name}" has an executable or active-content file extension. Download anyway?`,
-    autoChatFailed: "Could not create an automatic Antigravity conversation."
+    autoChatFailed: "Could not create an automatic Antigravity conversation.",
+    attachTitle: "Attach photos or files (max 4, 512 KB each)",
+    removeAttachment: "Remove attachment",
+    attachLimitCount: "You can attach up to 4 files per message.",
+    attachLimitSize: (name) => `"${name}" exceeds the 512 KB per-file limit (large photos are auto-compressed when possible).`,
+    attachCompressing: "Preparing attachment…",
+    dropFilesHint: "Drop files or photos to attach",
+    attachedFallback: "[Attachment]",
+    viewerOnlyBanner:
+      "This room is already bound to another active chat (viewer-only here to prevent duplicate replies).",
+    bindToThisChat: "Bind to this chat"
   },
   tr: {
     subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
@@ -210,7 +230,17 @@ const STRINGS: Record<Lang, UiStrings> = {
     targetOffline: (handle) => `@${handle} şu an çevrimdışı.`,
     artifactConfirm: (name) =>
       `Güvenlik uyarısı: "${name}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`,
-    autoChatFailed: "Otomatik Antigravity sohbeti oluşturulamadı."
+    autoChatFailed: "Otomatik Antigravity sohbeti oluşturulamadı.",
+    attachTitle: "Fotoğraf veya dosya ekle (en fazla 4 adet, dosya başı 512 KB)",
+    removeAttachment: "Eki kaldır",
+    attachLimitCount: "Her mesaja en fazla 4 dosya veya fotoğraf ekleyebilirsiniz.",
+    attachLimitSize: (name) => `"${name}" 512 KB sınırını aşıyor (büyük fotoğraflar mümkünse otomatik sıkıştırılır).`,
+    attachCompressing: "Ek hazırlanıyor…",
+    dropFilesHint: "Eklemek için dosya veya fotoğraf bırakın",
+    attachedFallback: "[Ek]",
+    viewerOnlyBanner:
+      "Bu oda zaten başka bir aktif sohbete bağlı (çift yanıtı önlemek için bu panel yalnızca izleme modunda).",
+    bindToThisChat: "Bu sohbete bağla"
   },
   de: {
     subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
@@ -275,7 +305,17 @@ const STRINGS: Record<Lang, UiStrings> = {
     targetOffline: (handle) => `@${handle} ist derzeit offline.`,
     artifactConfirm: (name) =>
       `Sicherheitswarnung: „${name}“ hat eine ausführbare oder aktive Dateiendung. Trotzdem herunterladen?`,
-    autoChatFailed: "Automatischer Antigravity-Chat konnte nicht erstellt werden."
+    autoChatFailed: "Automatischer Antigravity-Chat konnte nicht erstellt werden.",
+    attachTitle: "Fotos oder Dateien anhängen (max. 4, je 512 KB)",
+    removeAttachment: "Anhang entfernen",
+    attachLimitCount: "Du kannst maximal 4 Dateien pro Nachricht anhängen.",
+    attachLimitSize: (name) => `„${name}“ überschreitet das Limit von 512 KB (große Fotos werden automatisch komprimiert).`,
+    attachCompressing: "Anhang wird vorbereitet…",
+    dropFilesHint: "Dateien oder Fotos zum Anhängen ablegen",
+    attachedFallback: "[Anhang]",
+    viewerOnlyBanner:
+      "Dieser Raum ist bereits mit einem anderen aktiven Chat verknüpft (hier nur Ansicht, keine doppelten Antworten).",
+    bindToThisChat: "An diesen Chat binden"
   },
   es: {
     subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
@@ -340,7 +380,17 @@ const STRINGS: Record<Lang, UiStrings> = {
     targetOffline: (handle) => `@${handle} está desconectado.`,
     artifactConfirm: (name) =>
       `Aviso de seguridad: «${name}» tiene una extensión ejecutable o activa. ¿Descargar igualmente?`,
-    autoChatFailed: "No se pudo crear el chat automático de Antigravity."
+    autoChatFailed: "No se pudo crear el chat automático de Antigravity.",
+    attachTitle: "Adjuntar fotos o archivos (máx. 4, 512 KB cada uno)",
+    removeAttachment: "Quitar adjunto",
+    attachLimitCount: "Puedes adjuntar hasta 4 archivos por mensaje.",
+    attachLimitSize: (name) => `«${name}» supera el límite de 512 KB (las fotos grandes se comprimen automáticamente).`,
+    attachCompressing: "Preparando adjunto…",
+    dropFilesHint: "Suelta archivos o fotos para adjuntar",
+    attachedFallback: "[Adjunto]",
+    viewerOnlyBanner:
+      "Esta sala ya está vinculada a otro chat activo (solo lectura aquí para evitar respuestas duplicadas).",
+    bindToThisChat: "Vincular a este chat"
   },
   fr: {
     subtitle: "Any MCP AI Client · Antigravity · Claude · GPT · Gemini · DeepSeek",
@@ -405,7 +455,17 @@ const STRINGS: Record<Lang, UiStrings> = {
     targetOffline: (handle) => `@${handle} est actuellement hors ligne.`,
     artifactConfirm: (name) =>
       `Alerte sécurité : « ${name} » a une extension exécutable ou active. Télécharger quand même ?`,
-    autoChatFailed: "Impossible de créer la discussion Antigravity automatique."
+    autoChatFailed: "Impossible de créer la discussion Antigravity automatique.",
+    attachTitle: "Joindre des photos ou fichiers (max 4, 512 Ko chacun)",
+    removeAttachment: "Retirer la pièce jointe",
+    attachLimitCount: "Vous pouvez joindre jusqu'à 4 fichiers par message.",
+    attachLimitSize: (name) => `« ${name} » dépasse la limite de 512 Ko (les grandes photos sont compressées automatiquement).`,
+    attachCompressing: "Préparation de la pièce jointe…",
+    dropFilesHint: "Déposez des fichiers ou photos à joindre",
+    attachedFallback: "[Pièce jointe]",
+    viewerOnlyBanner:
+      "Ce salon est déjà lié à une autre discussion active (lecture seule ici pour éviter les réponses en double).",
+    bindToThisChat: "Lier à cette discussion"
   }
 };
 
@@ -436,6 +496,18 @@ interface RoomSnapshot {
   lastError: string | null;
   sidecarDispatchAvailable?: boolean;
   linkedConversationId?: string | null;
+  ownerKind?: "attached_chat" | "sidecar" | null;
+  ownerPanelId?: string | null;
+  ownerConversationId?: string | null;
+}
+
+interface PendingAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  contentBase64: string;
+  isImage: boolean;
 }
 
 interface UiState {
@@ -452,6 +524,9 @@ interface UiState {
   ensuredRooms: Set<string>;
   ensuringRoom: boolean;
   canSendMessage: boolean;
+  pendingAttachments: PendingAttachment[];
+  compressingFiles: boolean;
+  dragOver: boolean;
 }
 
 const state: UiState = {
@@ -476,7 +551,10 @@ const state: UiState = {
     cursor: 0,
     lastError: null,
     sidecarDispatchAvailable: false,
-    linkedConversationId: null
+    linkedConversationId: null,
+    ownerKind: null,
+    ownerPanelId: null,
+    ownerConversationId: null
   },
   mode: "create",
   lang: detectLocale(),
@@ -489,14 +567,18 @@ const state: UiState = {
   declinedIds: new Set(),
   ensuredRooms: new Set(),
   ensuringRoom: false,
-  canSendMessage: false
+  canSendMessage: false,
+  pendingAttachments: [],
+  compressingFiles: false,
+  dragOver: false
 };
 
 function t(): UiStrings {
   return STRINGS[state.lang];
 }
 
-const app = new App({ name: "AIchat_handshake", version: "1.5.2" }, {});
+const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+const app = new App({ name: "AIchat_handshake", version: "1.6.1" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -588,13 +670,149 @@ function generatePassword(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_BYTES = 512 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    for (let j = 0; j < chunk.length; j++) {
+      binary += String.fromCharCode(chunk[j]);
+    }
+  }
+  return btoa(binary);
+}
+
+async function compressImageToLimit(file: File): Promise<{
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image."));
+      el.src = url;
+    });
+    const passes = [
+      { maxDim: 1600, q: 0.84 },
+      { maxDim: 1600, q: 0.7 },
+      { maxDim: 1280, q: 0.6 },
+      { maxDim: 1024, q: 0.55 }
+    ];
+    for (const pass of passes) {
+      const scale = Math.min(1, pass.maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) break;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", pass.q)
+      );
+      if (blob && blob.size <= 500 * 1024) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
+        return { name: `${baseName}.jpg`, mimeType: "image/jpeg", bytes };
+      }
+    }
+    const raw = new Uint8Array(await file.arrayBuffer());
+    return { name: file.name || "photo.jpg", mimeType: file.type || "image/jpeg", bytes: raw };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function prepareBrowserFile(file: File): Promise<PendingAttachment> {
+  const rawMime = (file.type || "application/octet-stream").toLowerCase().split(";")[0].trim();
+  const isRasterImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(rawMime);
+  let name = file.name || (isRasterImage ? "pasted-image.png" : "attachment");
+  let mimeType = rawMime;
+  let bytes: Uint8Array;
+
+  if (isRasterImage && rawMime !== "image/gif" && file.size > 480 * 1024) {
+    const compressed = await compressImageToLimit(file);
+    name = compressed.name;
+    mimeType = compressed.mimeType;
+    bytes = compressed.bytes;
+  } else {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  }
+
+  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    throw new Error(t().attachLimitSize(name));
+  }
+
+  return {
+    id: `${Date.now()}_${Math.random().toString(16).slice(2)}`,
+    name,
+    mimeType,
+    sizeBytes: bytes.byteLength,
+    contentBase64: bytesToBase64(bytes),
+    isImage: SAFE_INLINE_IMAGE_MIME_TYPES.has(mimeType.toLowerCase())
+  };
+}
+
+async function ingestFiles(files: FileList | File[]): Promise<void> {
+  const list = Array.from(files);
+  if (list.length === 0) return;
+
+  state.compressingFiles = true;
+  state.errorMessage = null;
+  render();
+  try {
+    let totalBytes = state.pendingAttachments.reduce((sum, a) => sum + a.sizeBytes, 0);
+    for (const file of list) {
+      if (state.pendingAttachments.length >= MAX_ATTACHMENTS) {
+        state.errorMessage = t().attachLimitCount;
+        break;
+      }
+      const prepared = await prepareBrowserFile(file);
+      if (totalBytes + prepared.sizeBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+        state.errorMessage = t().attachLimitSize(prepared.name);
+        break;
+      }
+      state.pendingAttachments.push(prepared);
+      totalBytes += prepared.sizeBytes;
+    }
+  } catch (err) {
+    state.errorMessage = err instanceof Error ? err.message : String(err);
+  } finally {
+    state.compressingFiles = false;
+    render();
+    (document.getElementById("inp-composer") as HTMLTextAreaElement | null)?.focus();
+  }
+}
+
 function canExecuteLocally(): boolean {
   return state.canSendMessage || Boolean(state.snapshot.sidecarDispatchAvailable);
+}
+
+function isDispatchOwner(): boolean {
+  const s = state.snapshot;
+  if (s.ownerKind === "sidecar") {
+    return Boolean(s.sidecarDispatchAvailable);
+  }
+  if (s.ownerKind === "attached_chat") {
+    return state.canSendMessage && (!s.ownerPanelId || s.ownerPanelId === PANEL_ID);
+  }
+  return canExecuteLocally();
 }
 
 async function ensureRoomConversationIfNeeded(): Promise<void> {
   const s = state.snapshot;
   if (!s.roomCode) return;
+  if (s.ownerKind === "attached_chat") return;
   if (state.canSendMessage) return;
   if (!s.sidecarDispatchAvailable) return;
   if (s.linkedConversationId) return;
@@ -605,15 +823,23 @@ async function ensureRoomConversationIfNeeded(): Promise<void> {
   state.ensuredRooms.add(roomCode);
   render();
   try {
-    const res = await callAppTool<{ ok: boolean; conversationId: string | null; error?: string }>(
-      "app_ensure_room_conversation",
-      {}
-    );
+    const res = await callAppTool<{
+      ok: boolean;
+      conversationId: string | null;
+      ownedByChat?: boolean;
+      error?: string;
+    }>("app_ensure_room_conversation", {});
+    if (res.ownedByChat) {
+      return;
+    }
     if (!res.ok) {
       state.ensuredRooms.delete(roomCode);
       state.errorMessage = res.error ?? t().autoChatFailed;
     } else {
-      const snap = await callAppTool<RoomSnapshot>("app_get_state");
+      const snap = await callAppTool<RoomSnapshot>("app_get_state", {
+        panelId: PANEL_ID,
+        canSendMessage: state.canSendMessage
+      });
       state.snapshot = snap;
     }
   } catch (err) {
@@ -629,34 +855,114 @@ async function dispatchToHostConversation(
   text: string,
   opts: { isRemote: boolean; messageId?: string; senderHandle?: string }
 ): Promise<boolean> {
-  // Always reuse the owning conversation when attached (1 room = 1 conversation).
-  if (state.canSendMessage) {
+  // Always route to the ONE sidecar conversation if this room is owned by sidecar (1 room = 1 conversation).
+  if (
+    state.snapshot.ownerKind === "sidecar" &&
+    state.snapshot.sidecarDispatchAvailable &&
+    opts.messageId
+  ) {
     try {
-      const payload: Record<string, unknown> = {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text:
-              opts.isRemote && opts.messageId && opts.senderHandle
-                ? formatRemotePromptEnvelope({
-                    messageId: opts.messageId,
-                    senderHandle: opts.senderHandle,
-                    text
-                  })
-                : opts.messageId
-                  ? formatLocalPromptEnvelope({
-                      messageId: opts.messageId,
-                      text
-                    })
-                  : text
+      const res = await callAppTool<{ ok: boolean }>("app_dispatch_prompt", {
+        messageId: opts.messageId,
+        isRemote: opts.isRemote,
+        alreadyClaimed: true
+      });
+      return Boolean(res.ok);
+    } catch {
+      return false;
+    }
+  }
+  // Always reuse the owning attached conversation (never duplicate into a second live chat tab).
+  if (state.canSendMessage) {
+    if (!isDispatchOwner()) {
+      return false;
+    }
+    try {
+      let envelopeText: string;
+      let checkpointMessageId: string | null = null;
+      let imageBlocks: Array<{ type: "image"; data: string; mimeType: string }> = [];
+      let usedPrepared = false;
+
+      if (opts.messageId) {
+        try {
+          const prepared = await callAppTool<{
+            envelopeText: string;
+            checkpointMessageId: string;
+            imageBlocks?: Array<{ type: "image"; data: string; mimeType: string }>;
+          }>("app_prepare_dispatch", {
+            messageId: opts.messageId,
+            isRemote: opts.isRemote,
+            inlineImagesSupported: true
+          });
+          envelopeText = prepared.envelopeText;
+          checkpointMessageId = prepared.checkpointMessageId;
+          imageBlocks = Array.isArray(prepared.imageBlocks) ? prepared.imageBlocks : [];
+          usedPrepared = true;
+        } catch {
+          envelopeText =
+            opts.isRemote && opts.senderHandle
+              ? formatRemotePromptEnvelope({
+                  messageId: opts.messageId,
+                  senderHandle: opts.senderHandle,
+                  text
+                })
+              : formatLocalPromptEnvelope({
+                  messageId: opts.messageId,
+                  text
+                });
+        }
+      } else {
+        envelopeText = text;
+      }
+
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [{ type: "text", text: envelopeText }];
+      for (const img of imageBlocks) {
+        content.push({ type: "image", data: img.data, mimeType: img.mimeType });
+      }
+
+      let ok = false;
+      try {
+        const res = await app.sendMessage(
+          { role: "user", content } as Parameters<typeof app.sendMessage>[0]
+        );
+        ok = !res.isError;
+      } catch {
+        ok = false;
+      }
+
+      // If the host rejected multimodal image content blocks, retry text-only so model uses handshake_get_attachment.
+      if (!ok && imageBlocks.length > 0 && opts.messageId && usedPrepared) {
+        try {
+          const fallback = await callAppTool<{
+            envelopeText: string;
+            checkpointMessageId: string;
+          }>("app_prepare_dispatch", {
+            messageId: opts.messageId,
+            isRemote: opts.isRemote,
+            inlineImagesSupported: false
+          });
+          const res2 = await app.sendMessage(
+            {
+              role: "user",
+              content: [{ type: "text", text: fallback.envelopeText }]
+            } as Parameters<typeof app.sendMessage>[0]
+          );
+          ok = !res2.isError;
+          if (ok) {
+            checkpointMessageId = fallback.checkpointMessageId;
           }
-        ]
-      };
-      const res = await app.sendMessage(
-        payload as Parameters<typeof app.sendMessage>[0]
-      );
-      return !res.isError;
+        } catch {
+          ok = false;
+        }
+      }
+
+      if (ok && checkpointMessageId) {
+        await callAppTool("app_commit_sync", { messageId: checkpointMessageId }).catch(() => {});
+      }
+      return ok;
     } catch {
       return false;
     }
@@ -665,7 +971,8 @@ async function dispatchToHostConversation(
     try {
       const res = await callAppTool<{ ok: boolean }>("app_dispatch_prompt", {
         messageId: opts.messageId,
-        isRemote: opts.isRemote
+        isRemote: opts.isRemote,
+        alreadyClaimed: true
       });
       return Boolean(res.ok);
     } catch {
@@ -685,10 +992,21 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   if (msg.status === "declined" || msg.status === "target_disabled") return;
   if (!s.settings.allowRemoteTrigger) return;
   if (!s.settings.autoRunSafe || s.settings.securityMode !== "safe_chat") return;
-  if (!canExecuteLocally()) return;
+  if (!isDispatchOwner()) return;
+  // Wait briefly for all prompt attachments to finish arriving before auto-dispatching.
+  if ((msg.expectedArtifacts ?? 0) > (msg.artifacts?.length ?? 0) && Date.now() - msg.ts < 8000) {
+    return;
+  }
 
   state.dispatchedIds.add(msg.messageId);
-  await callAppTool("app_mark_dispatched", { messageId: msg.messageId }).catch(() => {});
+  const claim = await callAppTool<{ claimed: boolean }>("app_mark_dispatched", {
+    messageId: msg.messageId,
+    panelId: PANEL_ID
+  }).catch(() => ({ claimed: false }));
+  if (!claim.claimed) {
+    // Another open panel already claimed this prompt — never double-dispatch.
+    return;
+  }
   const ok = await dispatchToHostConversation(msg.text ?? "", {
     isRemote: true,
     messageId: msg.messageId,
@@ -697,6 +1015,7 @@ async function maybeAutoDispatch(msg: LocalMessageRecord): Promise<void> {
   if (!ok) {
     state.dispatchedIds.delete(msg.messageId);
     state.autoFailedIds.add(msg.messageId);
+    await callAppTool("app_mark_dispatched", { messageId: msg.messageId, release: true }).catch(() => {});
     render();
   }
 }
@@ -716,10 +1035,18 @@ function updateTargetPreview(): void {
 
 function renderArtifactCard(art: DecryptedArtifact): string {
   const kb = (art.sizeBytes / 1024).toFixed(1);
+  const mime = art.mimeType.toLowerCase().split(";")[0].trim();
+  const isSafeImage = SAFE_INLINE_IMAGE_MIME_TYPES.has(mime) && Boolean(art.contentBase64);
+  const imgHtml = isSafeImage
+    ? `<img class="artifact-preview-img" src="data:${escapeHtml(mime)};base64,${art.contentBase64}" alt="${escapeHtml(art.name)}" />`
+    : "";
   return `
     <div class="artifact-card">
-      <div><strong>${escapeHtml(art.name)}</strong> <span class="muted">(${kb} KB · ${escapeHtml(art.mimeType)})</span></div>
-      <button class="small" data-download-artifact="${escapeHtml(art.artifactId)}">${t().download}</button>
+      ${imgHtml}
+      <div class="artifact-card-row">
+        <div><strong>${escapeHtml(art.name)}</strong> <span class="muted">(${kb} KB · ${escapeHtml(art.mimeType)})</span></div>
+        <button class="small" data-download-artifact="${escapeHtml(art.artifactId)}">${t().download}</button>
+      </div>
     </div>
   `;
 }
@@ -943,17 +1270,25 @@ function render(): void {
       <label title="${L.remoteTriggerTooltip}"><input id="chk-allow-remote" type="checkbox" ${s.settings.allowRemoteTrigger ? "checked" : ""} /> ${L.remoteTrigger}</label>
     </div>
     ${
-      !state.canSendMessage
-        ? s.sidecarDispatchAvailable
-          ? `<div class="banner info" style="margin:6px 12px 0;">${
-              state.ensuringRoom
-                ? L.autoChatCreating
-                : s.linkedConversationId
-                  ? L.autoChatLinked
-                  : L.autoChatReady
-            }</div>`
-          : `<div class="banner info" style="margin:6px 12px 0;">${L.chatNotStartedBanner}</div>`
-        : ""
+      state.canSendMessage &&
+      s.ownerKind === "attached_chat" &&
+      s.ownerPanelId &&
+      s.ownerPanelId !== PANEL_ID
+        ? `<div class="banner info" style="margin:6px 12px 0; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span>${L.viewerOnlyBanner}</span>
+            <button id="btn-bind-chat" class="small">${L.bindToThisChat}</button>
+          </div>`
+        : !state.canSendMessage
+          ? s.sidecarDispatchAvailable
+            ? `<div class="banner info" style="margin:6px 12px 0;">${
+                state.ensuringRoom
+                  ? L.autoChatCreating
+                  : s.linkedConversationId
+                    ? L.autoChatLinked
+                    : L.autoChatReady
+              }</div>`
+            : `<div class="banner info" style="margin:6px 12px 0;">${L.chatNotStartedBanner}</div>`
+          : ""
     }
     ${state.errorMessage ? `<div class="banner error" style="margin:6px 12px 0;">${escapeHtml(state.errorMessage)}</div>` : ""}
     <div class="feed" id="feed">
@@ -963,14 +1298,36 @@ function render(): void {
           : s.messages.map(renderMessage).join("")
       }
     </div>
-    <div class="composer">
+    <div class="composer ${state.dragOver ? "drag-over" : ""}" id="composer">
       <div class="chips">
         <div class="chip-group">${chipsHtml}</div>
         <span id="target-preview" class="target-preview"></span>
       </div>
+      ${
+        state.pendingAttachments.length > 0 || state.compressingFiles
+          ? `<div class="pending-attachments">
+              ${state.pendingAttachments
+                .map((att) => {
+                  const kb = (att.sizeBytes / 1024).toFixed(1);
+                  const thumb = att.isImage
+                    ? `<img class="pending-thumb" src="data:${escapeHtml(att.mimeType)};base64,${att.contentBase64}" alt="${escapeHtml(att.name)}" />`
+                    : `<span>📄</span>`;
+                  return `<span class="pending-chip">
+                    ${thumb}
+                    <span class="pending-chip-name" title="${escapeHtml(att.name)}">${escapeHtml(att.name)} (${kb} KB)</span>
+                    <button class="pending-remove" type="button" title="${L.removeAttachment}" data-remove-att="${escapeHtml(att.id)}">✕</button>
+                  </span>`;
+                })
+                .join("")}
+              ${state.compressingFiles ? `<span class="muted">${L.attachCompressing}</span>` : ""}
+            </div>`
+          : ""
+      }
       <div class="composer-row">
-        <textarea id="inp-composer" placeholder="${L.composerPlaceholder}">${escapeHtml(composerDraft)}</textarea>
-        <button id="btn-send" class="primary">${L.send}</button>
+        <input id="inp-file" type="file" multiple style="display:none" />
+        <button id="btn-attach" type="button" class="attach-btn" title="${L.attachTitle}" ${state.compressingFiles ? "disabled" : ""}>📎</button>
+        <textarea id="inp-composer" placeholder="${state.dragOver ? L.dropFilesHint : L.composerPlaceholder}">${escapeHtml(composerDraft)}</textarea>
+        <button id="btn-send" class="primary" ${state.compressingFiles ? "disabled" : ""}>${L.send}</button>
       </div>
     </div>
   `;
@@ -1067,6 +1424,22 @@ function bindRoomEvents(): void {
       }
     }
   });
+  document.getElementById("btn-bind-chat")?.addEventListener("click", async () => {
+    try {
+      const res = await callAppTool<{ snapshot: RoomSnapshot }>("app_bind_chat", {
+        panelId: PANEL_ID
+      });
+      if (res.snapshot) {
+        state.snapshot = res.snapshot;
+      } else {
+        await hydrate();
+      }
+      render();
+    } catch (err) {
+      state.errorMessage = err instanceof Error ? err.message : String(err);
+      render();
+    }
+  });
   document.getElementById("btn-leave-room")?.addEventListener("click", async () => {
     try {
       await callAppTool("handshake_leave_room", { closeRoom: state.snapshot.role === "host" });
@@ -1125,8 +1498,15 @@ function bindRoomEvents(): void {
       if (!id) return;
       const msg = state.snapshot.messages.find((m) => m.messageId === id);
       if (!msg) return;
+      const claim = await callAppTool<{ claimed: boolean }>("app_mark_dispatched", {
+        messageId: id,
+        panelId: PANEL_ID
+      }).catch(() => ({ claimed: false }));
+      if (!claim.claimed) {
+        await hydrate();
+        return;
+      }
       state.dispatchedIds.add(id);
-      await callAppTool("app_mark_dispatched", { messageId: id }).catch(() => {});
       const ok = await dispatchToHostConversation(msg.text ?? "", {
         isRemote: true,
         messageId: msg.messageId,
@@ -1134,6 +1514,7 @@ function bindRoomEvents(): void {
       });
       if (!ok) {
         state.dispatchedIds.delete(id);
+        await callAppTool("app_mark_dispatched", { messageId: id, release: true }).catch(() => {});
         state.errorMessage = t().remoteDispatchDeclined;
       }
       render();
@@ -1197,10 +1578,68 @@ function bindRoomEvents(): void {
     });
   });
 
+  const fileInput = document.getElementById("inp-file") as HTMLInputElement | null;
+  document.getElementById("btn-attach")?.addEventListener("click", () => {
+    fileInput?.click();
+  });
+  fileInput?.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files.length > 0) {
+      void ingestFiles(fileInput.files);
+      fileInput.value = "";
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-remove-att]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.removeAtt;
+      if (!id) return;
+      state.pendingAttachments = state.pendingAttachments.filter((a) => a.id !== id);
+      render();
+    });
+  });
+
+  const composerEl = document.getElementById("composer");
+  composerEl?.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    if (!state.dragOver) {
+      state.dragOver = true;
+      composerEl.classList.add("drag-over");
+    }
+  });
+  composerEl?.addEventListener("dragleave", (ev) => {
+    if (ev.target === composerEl) {
+      state.dragOver = false;
+      composerEl.classList.remove("drag-over");
+    }
+  });
+  composerEl?.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    state.dragOver = false;
+    composerEl.classList.remove("drag-over");
+    if (ev.dataTransfer?.files && ev.dataTransfer.files.length > 0) {
+      void ingestFiles(ev.dataTransfer.files);
+    }
+  });
+
   const textarea = document.getElementById("inp-composer") as HTMLTextAreaElement | null;
   textarea?.addEventListener("input", () => {
     composerDraft = textarea.value;
     updateTargetPreview();
+  });
+  textarea?.addEventListener("paste", (ev) => {
+    const items = ev.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === "file") {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      ev.preventDefault();
+      void ingestFiles(files);
+    }
   });
   textarea?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey) {
@@ -1212,9 +1651,12 @@ function bindRoomEvents(): void {
 }
 
 async function sendComposerMessage(): Promise<void> {
-  const text = composerDraft.trim();
-  if (!text) return;
+  const rawText = composerDraft.trim();
+  const attachmentsToSend = state.pendingAttachments.map((a) => ({ ...a }));
+  if (!rawText && attachmentsToSend.length === 0) return;
+  const text = rawText || t().attachedFallback;
   composerDraft = "";
+  state.pendingAttachments = [];
   state.errorMessage = null;
   render();
   try {
@@ -1223,15 +1665,36 @@ async function sendComposerMessage(): Promise<void> {
       routedToSelf: boolean;
       targetOnline: boolean;
       targetHandle: string;
-    }>("app_send_message", { text });
+    }>("app_send_message", {
+      text,
+      ...(attachmentsToSend.length > 0
+        ? {
+            attachments: attachmentsToSend.map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+              contentBase64: a.contentBase64
+            }))
+          }
+        : {})
+    });
     if (res.routedToSelf) {
-      if (!canExecuteLocally()) {
-        state.errorMessage = t().chatNotStartedError;
+      if (!isDispatchOwner()) {
+        state.errorMessage =
+          state.canSendMessage && state.snapshot.ownerKind === "attached_chat"
+            ? t().viewerOnlyBanner
+            : t().chatNotStartedError;
       } else {
-        // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
-        const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
-        if (!ok) {
-          state.errorMessage = t().localDispatchError;
+        const claim = await callAppTool<{ claimed: boolean }>("app_mark_dispatched", {
+          messageId: res.messageId,
+          panelId: PANEL_ID
+        }).catch(() => ({ claimed: false }));
+        if (claim.claimed) {
+          // Local self-routed panel prompt: include messageId for 1-step reply WITHOUT remote sentinel or tool lock.
+          const ok = await dispatchToHostConversation(text, { isRemote: false, messageId: res.messageId });
+          if (!ok) {
+            await callAppTool("app_mark_dispatched", { messageId: res.messageId, release: true }).catch(() => {});
+            state.errorMessage = t().localDispatchError;
+          }
         }
       }
     } else if (!res.targetOnline) {
@@ -1239,6 +1702,8 @@ async function sendComposerMessage(): Promise<void> {
     }
     await hydrate();
   } catch (err) {
+    composerDraft = rawText;
+    state.pendingAttachments = attachmentsToSend;
     state.errorMessage = err instanceof Error ? err.message : String(err);
     render();
   }
@@ -1246,7 +1711,10 @@ async function sendComposerMessage(): Promise<void> {
 
 async function hydrate(): Promise<void> {
   try {
-    const snap = await callAppTool<RoomSnapshot>("app_get_state");
+    const snap = await callAppTool<RoomSnapshot>("app_get_state", {
+      panelId: PANEL_ID,
+      canSendMessage: state.canSendMessage
+    });
     state.snapshot = snap;
     state.errorMessage = null;
     if (snap.roomCode) {
@@ -1270,7 +1738,12 @@ async function startPollLoop(): Promise<void> {
       const res = await callAppTool<{
         cursor: number;
         events: Array<{ cursor: number; kind: string; payload: unknown }>;
-      }>("app_poll_events", { cursor: state.snapshot.cursor, timeoutMs: 25000 });
+      }>("app_poll_events", {
+        cursor: state.snapshot.cursor,
+        timeoutMs: 25000,
+        panelId: PANEL_ID,
+        canSendMessage: state.canSendMessage
+      });
       if (res.events && res.events.length > 0) {
         await hydrate();
       } else {
