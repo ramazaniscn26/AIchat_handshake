@@ -137,14 +137,14 @@ describe("mcp-server RelayClient integration", () => {
     expect(guest.store.countPendingPrompts()).toBe(pendingBeforeC4);
 
     // Artifact size/count enforcement.
-    const oversized = Buffer.alloc(512 * 1024 + 1, 65).toString("base64");
+    const oversized = Buffer.alloc(1024 * 1024 + 1, 65).toString("base64");
     await expect(
       host.publishReply({
         promptMessageId: guestPromptId,
         text: "too big",
         artifacts: [{ name: "big.bin", mimeType: "application/octet-stream", contentBase64: oversized }]
       })
-    ).rejects.toThrow(/524288/);
+    ).rejects.toThrow(/1048576/);
 
     const tiny = Buffer.from("x").toString("base64");
     await expect(
@@ -617,14 +617,14 @@ process.exit(1);
     expect(pyInfo.decodedText).toBe(pySource);
 
     // Enforce size and count caps on prompt attachments.
-    const oversized = Buffer.alloc(512 * 1024 + 1, 65).toString("base64");
+    const oversized = Buffer.alloc(1024 * 1024 + 1, 65).toString("base64");
     await expect(
       guest.sendPrompt({
         text: "@anti too big",
         inputSource: "panel",
         attachments: [{ name: "huge.bin", mimeType: "application/octet-stream", contentBase64: oversized }]
       })
-    ).rejects.toThrow(/524288/);
+    ).rejects.toThrow(/1048576/);
 
     const tiny = Buffer.from("ok").toString("base64");
     await expect(

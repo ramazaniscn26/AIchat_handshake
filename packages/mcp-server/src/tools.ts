@@ -242,7 +242,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
           : res.routedToSelf
             ? `Prompt ${res.messageId} routed to your own AI (@${res.targetHandle}). Solve locally and publish via handshake_publish_reply.`
             : res.reply
-              ? `Reply from @${res.reply.senderHandle} (messageId=${res.reply.messageId}):\n\n${res.reply.text}`
+              ? `Reply from @${res.reply.senderHandle}_AI (messageId=${res.reply.messageId}):\n\n${res.reply.text}`
               : `Prompt ${res.messageId} sent to @${res.targetHandle} (status: ${res.replyStatus ?? "dispatched"}).`;
         if (res.routedToSelf) {
           const delta = client.getContextDelta({
@@ -284,7 +284,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
         const res = await client.waitForReply(args.promptMessageId, args.timeoutSec ?? 120);
         const text =
           res.status === "replied" && res.reply
-            ? `Reply from @${res.reply.senderHandle}:\n\n${res.reply.text}`
+            ? `Reply from @${res.reply.senderHandle}_AI:\n\n${res.reply.text}`
             : `Status: ${res.status}${res.detail ? ` (${res.detail})` : ""}`;
         return textResult(text, res as unknown as Record<string, unknown>);
       } catch (err) {
@@ -351,7 +351,7 @@ export function registerHandshakeTools(server: McpServer, client: RelayClient): 
     {
       title: "Publish Handshake Reply",
       description:
-        "Publish the executing AI's final answer and optional deliverable artifacts (max 512 KB/file, 2 MB total, 4 files) to all room participants.",
+        "Publish the executing AI's final answer and optional deliverable artifacts (max 1 MB/file, 4 MB total, 4 files) to all room participants.",
       inputSchema: {
         promptMessageId: z.string().describe("The prompt messageId this reply answers."),
         text: z.string().min(1).describe("Markdown reply text visible to all participants."),

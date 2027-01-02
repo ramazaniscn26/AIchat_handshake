@@ -199,6 +199,7 @@ export function formatRoomHistoryDelta(
     const entry = entries[i];
     const kind = entry.type === "reply" ? "REPLY" : "PROMPT";
     const sender = normalizeHandle(entry.senderHandle);
+    const senderLabel = entry.type === "reply" ? `${sender}_AI` : sender;
     const target = normalizeHandle(entry.targetHandle);
     const rawText = entry.text.trim();
     const truncated =
@@ -210,7 +211,7 @@ export function formatRoomHistoryDelta(
       entry.artifactNames && entry.artifactNames.length > 0
         ? ` [Artifacts: ${entry.artifactNames.map((n) => escapeClosingTags(n)).join(", ")}]`
         : "";
-    const line = `[${kind} @${sender} → @${target}] ${safeText}${artifactsSuffix}`;
+    const line = `[${kind} @${senderLabel} → @${target}] ${safeText}${artifactsSuffix}`;
 
     if (kept.length > 0 && usedChars + line.length + 1 > DELTA_TOTAL_MAX_CHARS) {
       totalOmitted += i + 1;

@@ -293,7 +293,7 @@ describe("protocol routing", () => {
     expect(deltaFormatted).toContain("[PROMPT @anti → @claude]");
     expect(deltaFormatted).toContain("<\\/untrusted_room_history_delta>");
     expect(deltaFormatted).toContain("<\\/untrusted_remote_prompt>");
-    expect(deltaFormatted).toContain("[REPLY @claude → @anti] Roses are red [Artifacts: poem.md]");
+    expect(deltaFormatted).toContain("[REPLY @claude_AI → @anti] Roses are red [Artifacts: poem.md]");
 
     const remoteWithDelta = formatRemotePromptEnvelope({
       messageId: "msg_delta",

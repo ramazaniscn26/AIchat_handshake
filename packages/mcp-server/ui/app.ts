@@ -156,10 +156,10 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Security warning: "${name}" has an executable or active-content file extension. Download anyway?`,
     autoChatFailed: "Could not create an automatic Antigravity conversation.",
-    attachTitle: "Attach photos or files (max 4, 512 KB each)",
+    attachTitle: "Attach photos or files (max 4, 1 MB each, 4 MB total)",
     removeAttachment: "Remove attachment",
     attachLimitCount: "You can attach up to 4 files per message.",
-    attachLimitSize: (name) => `"${name}" exceeds the 512 KB per-file limit (large photos are auto-compressed when possible).`,
+    attachLimitSize: (name) => `"${name}" exceeds the 1 MB per-file / 4 MB total limit (large photos are auto-compressed when possible).`,
     attachCompressing: "Preparing attachment…",
     dropFilesHint: "Drop files or photos to attach",
     attachedFallback: "[Attachment]",
@@ -231,10 +231,10 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Güvenlik uyarısı: "${name}" çalıştırılabilir veya aktif içerik içerebilecek bir dosya uzantısına sahip. Yine de indirmek istiyor musunuz?`,
     autoChatFailed: "Otomatik Antigravity sohbeti oluşturulamadı.",
-    attachTitle: "Fotoğraf veya dosya ekle (en fazla 4 adet, dosya başı 512 KB)",
+    attachTitle: "Fotoğraf veya dosya ekle (en fazla 4 adet, dosya başı 1 MB, toplam 4 MB)",
     removeAttachment: "Eki kaldır",
     attachLimitCount: "Her mesaja en fazla 4 dosya veya fotoğraf ekleyebilirsiniz.",
-    attachLimitSize: (name) => `"${name}" 512 KB sınırını aşıyor (büyük fotoğraflar mümkünse otomatik sıkıştırılır).`,
+    attachLimitSize: (name) => `"${name}" dosya başı 1 MB / toplam 4 MB sınırını aşıyor (büyük fotoğraflar mümkünse otomatik sıkıştırılır).`,
     attachCompressing: "Ek hazırlanıyor…",
     dropFilesHint: "Eklemek için dosya veya fotoğraf bırakın",
     attachedFallback: "[Ek]",
@@ -306,10 +306,10 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Sicherheitswarnung: „${name}“ hat eine ausführbare oder aktive Dateiendung. Trotzdem herunterladen?`,
     autoChatFailed: "Automatischer Antigravity-Chat konnte nicht erstellt werden.",
-    attachTitle: "Fotos oder Dateien anhängen (max. 4, je 512 KB)",
+    attachTitle: "Fotos oder Dateien anhängen (max. 4, je 1 MB, gesamt 4 MB)",
     removeAttachment: "Anhang entfernen",
     attachLimitCount: "Du kannst maximal 4 Dateien pro Nachricht anhängen.",
-    attachLimitSize: (name) => `„${name}“ überschreitet das Limit von 512 KB (große Fotos werden automatisch komprimiert).`,
+    attachLimitSize: (name) => `„${name}“ überschreitet das Limit von 1 MB pro Datei / 4 MB gesamt (große Fotos werden automatisch komprimiert).`,
     attachCompressing: "Anhang wird vorbereitet…",
     dropFilesHint: "Dateien oder Fotos zum Anhängen ablegen",
     attachedFallback: "[Anhang]",
@@ -381,10 +381,10 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Aviso de seguridad: «${name}» tiene una extensión ejecutable o activa. ¿Descargar igualmente?`,
     autoChatFailed: "No se pudo crear el chat automático de Antigravity.",
-    attachTitle: "Adjuntar fotos o archivos (máx. 4, 512 KB cada uno)",
+    attachTitle: "Adjuntar fotos o archivos (máx. 4, 1 MB cada uno, 4 MB total)",
     removeAttachment: "Quitar adjunto",
     attachLimitCount: "Puedes adjuntar hasta 4 archivos por mensaje.",
-    attachLimitSize: (name) => `«${name}» supera el límite de 512 KB (las fotos grandes se comprimen automáticamente).`,
+    attachLimitSize: (name) => `«${name}» supera el límite de 1 MB por archivo / 4 MB total (las fotos grandes se comprimen automáticamente).`,
     attachCompressing: "Preparando adjunto…",
     dropFilesHint: "Suelta archivos o fotos para adjuntar",
     attachedFallback: "[Adjunto]",
@@ -456,10 +456,10 @@ const STRINGS: Record<Lang, UiStrings> = {
     artifactConfirm: (name) =>
       `Alerte sécurité : « ${name} » a une extension exécutable ou active. Télécharger quand même ?`,
     autoChatFailed: "Impossible de créer la discussion Antigravity automatique.",
-    attachTitle: "Joindre des photos ou fichiers (max 4, 512 Ko chacun)",
+    attachTitle: "Joindre des photos ou fichiers (max 4, 1 Mo chacun, 4 Mo total)",
     removeAttachment: "Retirer la pièce jointe",
     attachLimitCount: "Vous pouvez joindre jusqu'à 4 fichiers par message.",
-    attachLimitSize: (name) => `« ${name} » dépasse la limite de 512 Ko (les grandes photos sont compressées automatiquement).`,
+    attachLimitSize: (name) => `« ${name} » dépasse la limite de 1 Mo par fichier / 4 Mo total (les grandes photos sont compressées automatiquement).`,
     attachCompressing: "Préparation de la pièce jointe…",
     dropFilesHint: "Déposez des fichiers ou photos à joindre",
     attachedFallback: "[Pièce jointe]",
@@ -578,7 +578,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.1" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.6.2" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -671,8 +671,8 @@ function generatePassword(): string {
 }
 
 const MAX_ATTACHMENTS = 4;
-const MAX_ATTACHMENT_BYTES = 512 * 1024;
-const MAX_TOTAL_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
 function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -700,10 +700,10 @@ async function compressImageToLimit(file: File): Promise<{
       el.src = url;
     });
     const passes = [
-      { maxDim: 1600, q: 0.84 },
-      { maxDim: 1600, q: 0.7 },
-      { maxDim: 1280, q: 0.6 },
-      { maxDim: 1024, q: 0.55 }
+      { maxDim: 1920, q: 0.88 },
+      { maxDim: 1600, q: 0.8 },
+      { maxDim: 1280, q: 0.7 },
+      { maxDim: 1024, q: 0.58 }
     ];
     for (const pass of passes) {
       const scale = Math.min(1, pass.maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
@@ -720,7 +720,7 @@ async function compressImageToLimit(file: File): Promise<{
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, "image/jpeg", pass.q)
       );
-      if (blob && blob.size <= 500 * 1024) {
+      if (blob && blob.size <= 980 * 1024) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
         return { name: `${baseName}.jpg`, mimeType: "image/jpeg", bytes };
@@ -740,7 +740,7 @@ async function prepareBrowserFile(file: File): Promise<PendingAttachment> {
   let mimeType = rawMime;
   let bytes: Uint8Array;
 
-  if (isRasterImage && rawMime !== "image/gif" && file.size > 480 * 1024) {
+  if (isRasterImage && rawMime !== "image/gif" && file.size > 960 * 1024) {
     const compressed = await compressImageToLimit(file);
     name = compressed.name;
     mimeType = compressed.mimeType;
@@ -1100,11 +1100,13 @@ function renderMessage(msg: LocalMessageRecord): string {
     `
     : "";
 
+  const senderLabel = msg.type === "reply" ? `${msg.senderHandle}_AI` : msg.senderHandle;
+
   return `
     <article class="${classes.join(" ")}">
       <div class="msg-meta">
         <div>
-          <span class="msg-sender">@${escapeHtml(msg.senderHandle)}</span>
+          <span class="msg-sender">@${escapeHtml(senderLabel)}</span>
           <span class="badge">→ @${escapeHtml(msg.targetHandle)}</span>
           ${statusBadge}
         </div>
