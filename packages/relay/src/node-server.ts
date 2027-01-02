@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { LIMITS, PROTOCOL_VERSION } from "@aichat-handshake/protocol/browser";
@@ -146,8 +148,14 @@ export async function startRelayServer(
   };
 }
 
-const isMain =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
+  } catch {
+    return import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  }
+})();
 
 if (isMain) {
   startRelayServer()
@@ -161,6 +169,10 @@ if (isMain) {
       process.on("SIGTERM", shutdown);
     })
     .catch((err) => {
+      if ((err as NodeJS.ErrnoException)?.code === "EADDRINUSE") {
+        // Another client already launched the local relay concurrently.
+        process.exit(0);
+      }
       console.error("Failed to start relay server:", err);
       process.exit(1);
     });

@@ -579,7 +579,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.3" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.6.4" }, {});
 let pollActive = false;
 let composerDraft = "";
 

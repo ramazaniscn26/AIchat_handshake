@@ -26,11 +26,12 @@ function parseArgs(argv) {
 function main() {
   const { targetDir } = parseArgs(process.argv.slice(2));
   const serverBundle = path.join(srcPluginDir, "dist", "mcp-server.mjs");
+  const relayBundle = path.join(srcPluginDir, "dist", "relay-server.mjs");
   const uiBundle = path.join(srcPluginDir, "dist", "ui", "room.html");
 
-  if (!fs.existsSync(serverBundle) || !fs.existsSync(uiBundle)) {
+  if (!fs.existsSync(serverBundle) || !fs.existsSync(relayBundle) || !fs.existsSync(uiBundle)) {
     throw new Error(
-      `Plugin build artifacts missing (${serverBundle} or ${uiBundle}). Run "npm run build" first.`
+      `Plugin build artifacts missing (${serverBundle}, ${relayBundle}, or ${uiBundle}). Run "npm run build" first.`
     );
   }
 
@@ -49,7 +50,7 @@ function main() {
   }
 
   console.log(`Installed Antigravity plugin to: ${targetDir}`);
-  console.log(`Files: plugin.json, mcp_config.json, hooks.json, hooks/*.mjs, rules/AGENTS.md, skills/aichat-handshake/SKILL.md, dist/mcp-server.mjs, dist/ui/room.html`);
+  console.log(`Files: plugin.json, mcp_config.json, hooks.json, hooks/*.mjs, rules/AGENTS.md, skills/aichat-handshake/SKILL.md, dist/mcp-server.mjs, dist/relay-server.mjs, dist/ui/room.html`);
   console.log(`Next step: Antigravity discovers plugins automatically. Restart the MCP server "aichat-handshake_handshake" from MCP Servers settings if already loaded.`);
 }
 

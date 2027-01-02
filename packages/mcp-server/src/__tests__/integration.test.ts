@@ -954,4 +954,79 @@ console.log("Created conversation 22222222-3333-4444-5555-66666666660" + n);
     expect(staleStore.loadSession()).toBeNull();
     expect(fs.existsSync(staleStore.activeSessionPath)).toBe(false);
   });
+
+  it("auto-starts the bundled local relay when connecting to an idle loopback port", async () => {
+    const net = await import("node:net");
+    const { pathToFileURL } = await import("node:url");
+    const freePort = await new Promise<number>((resolve, reject) => {
+      const srv = net.createServer();
+      srv.once("error", reject);
+      srv.listen(0, "127.0.0.1", () => {
+        const addr = srv.address() as { port: number };
+        srv.close(() => resolve(addr.port));
+      });
+    });
+
+    const wrapDir = makeTempDir("hsk-autostart-");
+    const hostDir = makeTempDir("hsk-autostart-host-");
+    const guestDir = makeTempDir("hsk-autostart-guest-");
+    tempDirs.push(wrapDir, hostDir, guestDir);
+
+    const pidFile = path.join(wrapDir, "relay.pid");
+    const relayBundle = path.resolve(
+      import.meta.dirname,
+      "../../../../plugin/dist/relay-server.mjs"
+    );
+    const wrapperPath = path.join(wrapDir, "relay-wrapper.mjs");
+    fs.writeFileSync(
+      wrapperPath,
+      `import fs from "node:fs";
+import { startRelayServer } from ${JSON.stringify(pathToFileURL(relayBundle).href)};
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid), "utf8");
+const r = await startRelayServer();
+const stop = () => r.close().finally(() => process.exit(0));
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+`
+    );
+
+    const prevEnv = process.env.AICHAT_HANDSHAKE_RELAY_ENTRY;
+    process.env.AICHAT_HANDSHAKE_RELAY_ENTRY = wrapperPath;
+    const autoUrl = `ws://127.0.0.1:${freePort}/ws`;
+    try {
+      host = new RelayClient({ dataDir: hostDir, clientType: "antigravity", defaultRelayUrl: autoUrl });
+      guest = new RelayClient({ dataDir: guestDir, clientType: "claude-desktop", defaultRelayUrl: autoUrl });
+      const created = await host.createRoom({ password: "strong-pw-1234", handle: "anti" });
+      const joined = await guest.joinRoom({
+        roomCode: created.roomCode,
+        password: "strong-pw-1234",
+        handle: "claude"
+      });
+      expect(joined.roomCode).toBe(created.roomCode);
+      const health = await fetch(`http://127.0.0.1:${freePort}/health`).then((r) => r.json()) as {
+        status: string;
+        activeRooms: number;
+      };
+      expect(health).toMatchObject({ status: "ok", activeRooms: 1 });
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.AICHAT_HANDSHAKE_RELAY_ENTRY;
+      } else {
+        process.env.AICHAT_HANDSHAKE_RELAY_ENTRY = prevEnv;
+      }
+      await Promise.all([host?.dispose(), guest?.dispose()]);
+      host = null;
+      guest = null;
+      if (fs.existsSync(pidFile)) {
+        const pid = Number.parseInt(fs.readFileSync(pidFile, "utf8").trim(), 10);
+        if (Number.isFinite(pid) && pid > 0) {
+          try {
+            process.kill(pid, "SIGTERM");
+          } catch {
+            // already exited
+          }
+        }
+      }
+    }
+  });
 });

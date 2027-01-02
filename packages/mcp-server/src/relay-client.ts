@@ -1,4 +1,8 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import {
   DEFAULT_RELAY_URL,
@@ -119,6 +123,7 @@ export interface RelayClientOptions {
   dataDir: string;
   clientType: string;
   defaultRelayUrl?: string;
+  autoStartLocalRelay?: boolean;
 }
 
 function makeMessageId(prefix = "msg"): string {
@@ -192,6 +197,7 @@ export class RelayClient {
   readonly store: StateStore;
   readonly clientType: string;
   readonly defaultRelayUrl: string;
+  private readonly autoStartLocalRelay: boolean;
 
   private ws: WebSocket | null = null;
   private session: SessionInfo | null = null;
@@ -228,6 +234,7 @@ export class RelayClient {
     this.clientType = options.clientType;
     this.defaultRelayUrl =
       options.defaultRelayUrl ?? process.env.AICHAT_HANDSHAKE_RELAY_URL ?? DEFAULT_RELAY_URL;
+    this.autoStartLocalRelay = options.autoStartLocalRelay ?? true;
   }
 
   getSnapshot(): RoomSnapshot {
@@ -330,6 +337,7 @@ export class RelayClient {
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
     this.manualClose = false;
+    await this.ensureLocalRelayRunning(relayUrl);
     await this.openSocket(withRoomQuery(relayUrl, roomCode));
 
     const resp = await this.sendRequest({
@@ -417,6 +425,7 @@ export class RelayClient {
     const displayName = (params.displayName || handle).trim().slice(0, 64);
 
     this.manualClose = false;
+    await this.ensureLocalRelayRunning(relayUrl);
     await this.openSocket(withRoomQuery(relayUrl, roomCode));
 
     const resp = await this.sendRequest({
@@ -1545,6 +1554,7 @@ export class RelayClient {
     try {
       await this.teardownSocket(true);
       this.manualClose = false;
+      await this.ensureLocalRelayRunning(relayUrl);
       await this.openSocket(withRoomQuery(relayUrl, saved.roomCode));
       const resp = await this.sendRequest({
         type: "join_room",
@@ -1631,6 +1641,73 @@ export class RelayClient {
     this.eventLog = [];
     this.claimedPromptIds.clear();
     this.publishingPromptIds.clear();
+  }
+
+  private resolveLocalRelayEntry(): string | null {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      process.env.AICHAT_HANDSHAKE_RELAY_ENTRY,
+      path.join(here, "relay-server.mjs"),
+      path.resolve(here, "../../relay/dist/node-server.js"),
+      path.resolve(here, "../../../packages/relay/dist/node-server.js")
+    ];
+    for (const candidate of candidates) {
+      if (candidate && fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private async ensureLocalRelayRunning(relayUrl: string): Promise<void> {
+    if (!this.autoStartLocalRelay) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(relayUrl);
+    } catch {
+      return;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    if (parsed.protocol !== "ws:" || !isLoopback) return;
+
+    const port = parsed.port || "80";
+    const healthUrl = `http://127.0.0.1:${port}/health`;
+    try {
+      const check = await fetch(healthUrl, { signal: AbortSignal.timeout(600) });
+      if (check.ok) return;
+    } catch {
+      // Relay not running yet; launch it detached below.
+    }
+
+    const entry = this.resolveLocalRelayEntry();
+    if (!entry) return;
+
+    try {
+      const child = spawn(process.execPath, [entry], {
+        detached: true,
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          HOST: "127.0.0.1",
+          PORT: String(port)
+        }
+      });
+      child.unref();
+    } catch {
+      return;
+    }
+
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(healthUrl, { signal: AbortSignal.timeout(500) });
+        if (res.ok) return;
+      } catch {
+        // Keep waiting for startup.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   private openSocket(url: string): Promise<void> {
@@ -1721,6 +1798,7 @@ export class RelayClient {
     if (this.manualClose || !this.session) return;
     const s = this.session;
     try {
+      await this.ensureLocalRelayRunning(s.relayUrl);
       await this.openSocket(withRoomQuery(s.relayUrl, s.roomCode));
       const resp = await this.sendRequest({
         type: "join_room",
