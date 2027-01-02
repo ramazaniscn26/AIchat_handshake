@@ -42,7 +42,7 @@ export const REMOTE_PROMPT_SENTINEL_PREFIX = "[AICHAT_HANDSHAKE_REMOTE_PROMPT";
 
 export const LOCAL_PROMPT_SENTINEL_PREFIX = "[AICHAT_HANDSHAKE_LOCAL_PROMPT";
 
-export const DEFAULT_RELAY_URL = "ws://127.0.0.1:8787/ws";
+export const DEFAULT_RELAY_URL = "wss://aichat-handshake-relay.ramazaniscn26.workers.dev/ws";
 
 export const ALLOWED_SAFE_CHAT_MCP_TOOLS = [
   "handshake_begin_remote_turn",

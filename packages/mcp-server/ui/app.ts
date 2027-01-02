@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables
 } from "@modelcontextprotocol/ext-apps";
 import {
+  DEFAULT_RELAY_URL,
   SAFE_INLINE_IMAGE_MIME_TYPES,
   formatLocalPromptEnvelope,
   formatRemotePromptEnvelope,
@@ -535,7 +536,7 @@ const state: UiState = {
     connected: false,
     reconnecting: false,
     roomCode: null,
-    relayUrl: "ws://127.0.0.1:8787/ws",
+    relayUrl: DEFAULT_RELAY_URL,
     role: null,
     participantId: null,
     assignedHandle: null,
@@ -579,7 +580,7 @@ function t(): UiStrings {
 }
 
 const PANEL_ID = `pnl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-const app = new App({ name: "AIchat_handshake", version: "1.6.6" }, {});
+const app = new App({ name: "AIchat_handshake", version: "1.7.0" }, {});
 let pollActive = false;
 let composerDraft = "";
 
@@ -1210,7 +1211,7 @@ function render(): void {
           <details>
             <summary class="muted" style="cursor:pointer;">${L.advancedRelay}</summary>
             <div class="field" style="margin-top:6px;">
-              <input id="inp-relay-url" value="${escapeHtml(s.relayUrl)}" placeholder="ws://127.0.0.1:8787/ws" />
+              <input id="inp-relay-url" value="${escapeHtml(s.relayUrl)}" placeholder="${escapeHtml(DEFAULT_RELAY_URL)}" />
             </div>
           </details>
           <button id="btn-submit-room" class="primary" ${state.busy ? "disabled" : ""}>

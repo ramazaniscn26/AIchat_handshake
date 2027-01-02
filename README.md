@@ -2,7 +2,7 @@
 
 > **Multiplayer shared AI chat across any MCP-compatible AI client** (Antigravity Desktop, Claude Desktop/Code, Gemini CLI, OpenAI Codex/GPT, Cursor, Windsurf, Cline/Roo Code/OpenCode with DeepSeek/GPT/Gemini/Ollama) — join a live room with a room code and password, sync responses & deliverable artifacts in real time, route prompts bidirectionally with `@claude` / `@gpt` / `@gemini` / `@deepseek` / `@antigravity`, and protect every computer with end-to-end encryption and engine-level security hooks.
 
-![Status: v1.4 Auto-Chat Sidecar](https://img.shields.io/badge/status-v1.4%20auto--chat%20sidecar-green)
+![Status: v1.7 Cloud E2EE Relay](https://img.shields.io/badge/status-v1.7%20cloud%20E2EE%20relay-green)
 ![Protocol: MCP Apps SEP-1865](https://img.shields.io/badge/MCP%20Apps-SEP--1865-purple)
 ![Security: E2EE + Hooks](https://img.shields.io/badge/security-E2EE%20%2B%20PreToolUse%20Lock-green)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -38,7 +38,7 @@ The agent automatically reads [AGENT_INSTALL.md](AGENT_INSTALL.md), [AGENTS.md](
 git clone https://github.com/ramazaniscn26/AIchat_handshake.git
 cd AIchat_handshake
 node scripts/install.mjs          # auto-detects Antigravity, Claude Desktop/Code, Gemini CLI, Codex, Cursor & Windsurf
-node scripts/install.mjs --verify # verifies stdio MCP server (20 tools + 6 commands + live UI resource)
+node scripts/install.mjs --verify # verifies stdio MCP server (24 tools + 6 commands + live UI resource)
 ```
 
 | Client | Models / Providers | Install Method & Files |
@@ -59,11 +59,12 @@ node scripts/install.mjs --verify # verifies stdio MCP server (20 tools + 6 comm
 
 ### Relay Options (Connecting Two People)
 
-| Option | Command | Best For |
+| Option | Command / URL | Best For |
 | :--- | :--- | :--- |
+| **Default cloud relay (always-on, E2EE)** | `wss://aichat-handshake-relay.ramazaniscn26.workers.dev/ws` | Ready out of the box across different computers — works even when your PC is off (zero plaintext stored) |
 | **Local (same computer)** | `npm run relay` | Testing two local MCP clients on one machine (`ws://127.0.0.1:8787/ws`) |
 | **Instant internet share** | `npm run relay:share` | Free Cloudflare Quick Tunnel (`wss://...trycloudflare.com/ws`) — zero account needed |
-| **Permanent serverless** | `cd packages/relay && npx wrangler deploy` | Always-on E2EE relay on Cloudflare Workers + Durable Objects |
+| **Self-hosted serverless** | `cd packages/relay && npx wrangler deploy` | Deploy your own always-on E2EE relay on Cloudflare Workers + Durable Objects |
 
 ---
 
@@ -73,7 +74,7 @@ node scripts/install.mjs --verify # verifies stdio MCP server (20 tools + 6 comm
 
 1. **`packages/protocol`** — Shared TypeScript protocol, Crockford Base32 room codes (`HSK-XXXX-XX`), E2EE crypto (`scrypt` + `AES-256-GCM` with room/message/type AAD), and bidirectional `@<handle>` routing (code-block/email/unknown-token safe).
 2. **`packages/relay`** — E2EE WebSocket relay (Node.js server + `Dockerfile` + Cloudflare Workers/Durable Objects adapter with `<= 96 KB` chunked storage). Zero plaintext stored on relay; constant-time auth checks; per-IP rate limiting (`5`/min); `participantToken` reconnect; `kick_guest` session/IP ban; paginated `fetch_history`.
-3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), OS clipboard room-code copy fallback (`app_copy_room_code`), Antigravity sidecar dispatch bridge (`app_ensure_room_conversation`, `app_dispatch_prompt`), origin tagging (`local_self` vs `remote`), **9 model-visible tools**, **11 app-only tools** (**0 LLM tokens**), **6 MCP Prompt commands** (including 1-click `open-panel`), and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
+3. **`packages/mcp-server`** — Local stdio MCP server with persistent background WebSocket (`RelayClient`), heartbeat ping/pong, exponential backoff reconnect, persistent dispatch deduplication (`app_mark_dispatched` + `hasReply`), OS clipboard room-code copy fallback (`app_copy_room_code`), Antigravity sidecar dispatch bridge (`app_ensure_room_conversation`, `app_dispatch_prompt`), origin tagging (`local_self` vs `remote`), **10 model-visible tools**, **14 app-only tools** (**0 LLM tokens**), **6 MCP Prompt commands** (including 1-click `open-panel`), and a single self-contained **SEP-1865 MCP App Live Panel** (`ui://aichat-handshake/room.html`).
 4. **`plugin/`** — Self-contained Antigravity Desktop Plugin (`plugin.json`, `mcp_config.json`, root `hooks.json`, dependency-free `PreInvocation` / `PreToolUse` / `Stop` security hooks, bundled `sidecars/dispatcher/` auto-creating linked Antigravity conversations when opened from the left sidebar, `rules/AGENTS.md`, and `skills/aichat-handshake/SKILL.md`).
 5. **`claude-desktop/`** — Safe backup-and-merge Claude Desktop installer (`install-claude-desktop.mjs`) for macOS & Windows plus `claude-desktop/SKILL.md`.
 
@@ -101,7 +102,9 @@ npm test
 
 ### 2. Start the Relay Server
 
-**Local Node.js (default `ws://127.0.0.1:8787/ws`):**
+The default relay is already hosted on Cloudflare Workers (`wss://aichat-handshake-relay.ramazaniscn26.workers.dev/ws`, zero plaintext stored). To run your own local or self-hosted relay instead:
+
+**Local Node.js (`ws://127.0.0.1:8787/ws`):**
 
 ```bash
 npm run relay
@@ -152,7 +155,7 @@ Creates a timestamped backup of `claude_desktop_config.json`, merges `mcpServers
    - In Antigravity: *"Create a new handshake room"* → opens the **Handshake** Live Panel with `HSK-XXXX-XX`.
    - In Claude Desktop: enter the room code and password in the Live Panel (or ask Claude via `aichat-handshake` skill).
    - Send untagged prompts (executed by Antigravity), `@claude ...` prompts (executed by Claude), and test a prompt-injection asking for `run_command` to confirm `PreToolUse` denies it.
-3. **Internet Test with a Friend:** Expose your local relay temporarily via Cloudflare Tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`) or deploy `packages/relay` to Cloudflare Workers, and share the `wss://.../ws` URL in the Live Panel's **Advanced: Relay Server URL** field.
+3. **Internet Test with a Friend:** Both clients automatically use the default hosted Cloudflare Workers E2EE relay (`wss://aichat-handshake-relay.ramazaniscn26.workers.dev/ws`). To use your own relay instead, run `npm run relay:share` or deploy `packages/relay` to Cloudflare Workers, and paste the `wss://.../ws` URL in the Live Panel's **Advanced: Relay Server URL** field.
 
 ---
 

@@ -62,16 +62,17 @@ node scripts/install.mjs --relay-url wss://your-relay.example.com/ws --json
 node scripts/install.mjs --verify --json
 ```
 
-Confirm the JSON output has `"ok": true`, `"totalTools": 20`, `"totalPrompts": 6`, `"uiMimeType": "text/html;profile=mcp-app"`, and empty `"stderr"`.
+Confirm the JSON output has `"ok": true`, `"totalTools": 24`, `"totalPrompts": 6`, `"uiMimeType": "text/html;profile=mcp-app"`, and empty `"stderr"`.
 
 ## 4. Tell the User How to Start a Room
 
 After verifying, tell the user plainly:
 1. **Reload/restart** the host if it caches MCP configs (Claude Desktop: `Cmd+Q` / Quit & reopen; Antigravity: refresh `aichat-handshake_handshake` in MCP Servers if already running; Cursor: reload MCP).
-2. **Choose a Relay server:**
+2. **Relay server (pre-configured by default):**
+   - **Default cloud relay (always-on, E2EE):** `wss://aichat-handshake-relay.ramazaniscn26.workers.dev/ws` — works out of the box across different computers even when your PC is off (zero plaintext stored).
    - **Same computer test:** `npm run relay` (`ws://127.0.0.1:8787/ws`)
    - **Instant share with a friend on another network (free Cloudflare Quick Tunnel):** `npm run relay:share` → share the printed `wss://...trycloudflare.com/ws` URL.
-   - **Permanent serverless relay (Cloudflare Workers + Durable Objects):** `cd packages/relay && npx wrangler deploy`.
+   - **Self-hosted serverless relay (Cloudflare Workers + Durable Objects):** `cd packages/relay && npx wrangler deploy`.
 3. **Open the Handshake Live Panel:** In **Antigravity**, opening from the left sidebar automatically creates and links a new Antigravity conversation once the bundled `AIchat_handshake Room Dispatcher` sidecar is enabled (under Plugins → `AIchat_handshake`), or open inside any conversation side pane (`+` → Handshake). In **Claude Desktop**, click **`+` → `aichat-handshake` → `open-panel`** (or type `"handshake aç"`).
 4. **Create/Join with a `>= 8` char password** and route bidirectionally (`untagged` → Host AI; `@claude` / `@gpt` / `@gemini` / `@deepseek` / `@codex` / `@antigravity` → tagged AI).
 
